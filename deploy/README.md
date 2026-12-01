@@ -129,8 +129,9 @@ MYSQL_ROOT_PASSWORD=
 MYSQL_DATABASE=fintris
 DB_USERNAME=fintris
 DB_PASSWORD=
-# 빈 DB에서 처음 띄울 때는 update여야 테이블이 만들어진다.
-JPA_DDL_AUTO=update
+# validate: 앱은 엔티티와 DB가 맞는지 검사만 하고 DB를 바꾸지 않는다. 다르면 시작하지 않는다
+# 빈 DB는 먼저 src/main/resources/db/schema.sql을 실행해 테이블을 만든다 (4번 "DB가 바뀌는 배포" 참고)
+JPA_DDL_AUTO=validate
 
 # ---------- 앱 ----------
 # 32자 이상의 임의 문자열 (예: openssl rand -base64 48)
@@ -185,6 +186,19 @@ AWS 키(Access Key)는 저장하지 않는다. OIDC로 매번 임시 자격증�
 3. Actions 탭에서 초록 체크를 확인한다. 실패하면 "EC2에 배포" 단계의 서버 출력을 본다.
 4. 다 쓰면 **서버를 중지한다.** 켜져 있는 시간만큼 요금이 나간다.
 
+### DB가 바뀌는 배포
+
+앱은 `JPA_DDL_AUTO=validate`라 DB를 바꾸지 않는다. 테이블·칸을 바꾸는 PR은 `src/main/resources/db/upgrade/`에
+증분 SQL을 함께 넣고(`schema.sql`도 같이 고친다), **배포 전에** 서버 DB에 날짜 순서대로 실행한다.
+안 하면 새 버전이 시작하지 않는다.
+
+```bash
+# 서버의 /opt/fintris 에서. SQL 파일을 서버에 올린 뒤
+sudo docker compose exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < 2026-12-01_saving-suggestions.sql
+```
+
+빈 DB면 같은 방법으로 `schema.sql`을 한 번 실행한다.
+
 ### 도메인 없이 Swagger 보기 (SSM 포트 포워딩)
 내 PC에 AWS CLI와 Session Manager 플러그인이 있어야 한다.
 
@@ -218,6 +232,6 @@ sudo bash deploy.sh <이전 커밋 SHA>      # 손으로 되돌리기
 | `서버가 꺼져 있습니다` | 콘솔에서 서버 시작 후 Re-run |
 | SSM 상태 `Undeliverable`/`Failed` 직후 | 인스턴스 역할에 `AmazonSSMManagedInstanceCore`가 없거나 서버가 막 켜짐 |
 | `.env 가 없습니다` | 2번 서버 최초 설정을 안 함 |
-| 서버 응답 없음 → 롤백 | `docker compose logs main`에서 DB 접속·환경변수 오류 확인. 빈 DB면 `JPA_DDL_AUTO=update` |
+| 서버 응답 없음 → 롤백 | `docker compose logs main`에서 DB 접속·환경변수 오류 확인. `Schema validation: missing ...`이면 그 칸을 만드는 upgrade SQL을 서버 DB에 실행 |
 
 DB 백업은 EBS 스냅샷(Data Lifecycle Manager, 매일)으로 한다. `docker compose down -v`는 DB 볼륨까지 지우므로 쓰지 않는다.
