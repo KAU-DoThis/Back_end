@@ -12,7 +12,11 @@ import com.dothis.fintris.saving.dto.SavingGoalCreateRequest;
 import com.dothis.fintris.saving.dto.SavingGoalResponse;
 import com.dothis.fintris.saving.entity.SavingGoal;
 import com.dothis.fintris.saving.entity.SavingGoalStatus;
+import com.dothis.fintris.saving.entity.SavingSuggestion;
+import com.dothis.fintris.saving.entity.SuggestionReason;
+import com.dothis.fintris.saving.entity.SuggestionStatus;
 import com.dothis.fintris.saving.repository.SavingGoalRepository;
+import com.dothis.fintris.saving.repository.SavingSuggestionRepository;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
@@ -57,6 +61,7 @@ class SavingGoalServiceTest {
     @Mock UserRepository userRepository;
     @Mock TransactionRepository transactionRepository;
     @Mock WaitingFundRepository waitingFundRepository;
+    @Mock SavingSuggestionRepository savingSuggestionRepository;
     @InjectMocks SavingGoalService service;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -109,6 +114,20 @@ class SavingGoalServiceTest {
         assertThat(response.status()).isEqualTo(SavingGoalStatus.ACTIVE);
         assertThat(response.linkedBlock().name()).isEqualTo("여행");
         assertThat(response.suggestionId()).isEqualTo(21L);
+    }
+
+    @Test
+    @DisplayName("생성: 후보에서 만든 목표면 그 후보를 목표 설정함으로 바꾼다")
+    void createFromSuggestion() {
+        spentInBaseMonths(252_000);
+        SavingSuggestion suggestion = SavingSuggestion.builder().user(user).category(taxi).baseMonth("2026-12")
+                .reason(SuggestionReason.INCREASED).action("6회 → 3회로 줄이기").baseAmount(84_000)
+                .expectedSaving(42_000).build();
+        when(savingSuggestionRepository.findById(21L)).thenReturn(Optional.of(suggestion));
+
+        service.create(USER_ID, request(42_000, null));
+
+        assertThat(suggestion.getStatus()).isEqualTo(SuggestionStatus.GOAL_SET);
     }
 
     @Test

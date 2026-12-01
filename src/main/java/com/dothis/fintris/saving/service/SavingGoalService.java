@@ -12,7 +12,9 @@ import com.dothis.fintris.saving.dto.SavingGoalListResponse;
 import com.dothis.fintris.saving.dto.SavingGoalResponse;
 import com.dothis.fintris.saving.entity.SavingGoal;
 import com.dothis.fintris.saving.entity.SavingGoalStatus;
+import com.dothis.fintris.saving.entity.SuggestionStatus;
 import com.dothis.fintris.saving.repository.SavingGoalRepository;
+import com.dothis.fintris.saving.repository.SavingSuggestionRepository;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.code.UserErrorCode;
@@ -50,6 +52,7 @@ public class SavingGoalService {
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
     private final WaitingFundRepository waitingFundRepository;
+    private final SavingSuggestionRepository savingSuggestionRepository;
 
     @Transactional
     public SavingGoalResponse create(Long userId, SavingGoalCreateRequest request) {
@@ -81,7 +84,6 @@ public class SavingGoalService {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
-        // TODO: 절약 후보 테이블이 생기면 suggestionId의 후보를 "목표로 설정함"으로 바꾼다 (김지현 F-02)
         SavingGoal goal = SavingGoal.builder()
                 .user(user)
                 .category(category)
@@ -98,6 +100,12 @@ public class SavingGoalService {
             savingGoalRepository.saveAndFlush(goal);
         } catch (DataIntegrityViolationException e) {
             throw GeneralException.of(SavingGoalErrorCode.SAVING_GOAL_DUPLICATE_CATEGORY);
+        }
+        // 후보에서 만든 목표면 그 후보를 목록에서 뺀다. 남의 후보 ID는 무시한다
+        if (request.suggestionId() != null) {
+            savingSuggestionRepository.findById(request.suggestionId())
+                    .filter(suggestion -> suggestion.isOwnedBy(userId))
+                    .ifPresent(suggestion -> suggestion.changeStatus(SuggestionStatus.GOAL_SET));
         }
         return SavingGoalResponse.of(goal, spentSoFar(goal, today), SavingGoalStatus.ACTIVE);
     }
