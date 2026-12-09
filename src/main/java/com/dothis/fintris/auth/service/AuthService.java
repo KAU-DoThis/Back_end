@@ -4,6 +4,7 @@ import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
+import com.dothis.fintris.auth.dto.PasswordChangeRequest;
 import com.dothis.fintris.auth.dto.SignupRequest;
 import com.dothis.fintris.auth.dto.TokenResponse;
 import com.dothis.fintris.auth.entity.RefreshToken;
@@ -143,6 +144,20 @@ public class AuthService {
     @Transactional
     public void logout(String refreshToken) {
         refreshTokenRepository.deleteByToken(hash(refreshToken));
+    }
+
+    @Transactional
+    public void changePassword(Long userId, PasswordChangeRequest request) {
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        if (user.getAuthProvider() != AuthProvider.EMAIL) {
+            throw GeneralException.of(AuthErrorCode.AUTH_SOCIAL_USER_NO_PASSWORD);
+        }
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
+        }
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
     }
 
     private TokenResponse issueTokens(User user) {

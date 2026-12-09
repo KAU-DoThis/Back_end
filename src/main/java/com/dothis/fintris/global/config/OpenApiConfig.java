@@ -17,5 +17,5 @@ import org.springframework.context.annotation.Configuration;
 @SecurityScheme(name = OpenApiConfig.BEARER, type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class OpenApiConfig {
 
-    static final String BEARER = "bearerAuth";
+    public static final String BEARER = "bearerAuth";
 }

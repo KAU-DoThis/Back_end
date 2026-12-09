@@ -69,6 +69,10 @@ public class User extends BaseEntity {
         }
     }
 
+    public void changePassword(String encodedPassword) {
+        password = encodedPassword;
+    }
+
     public void recordLoginSuccess(LocalDateTime now) {
         failedLoginCount = 0;
         lockedUntil = null;
