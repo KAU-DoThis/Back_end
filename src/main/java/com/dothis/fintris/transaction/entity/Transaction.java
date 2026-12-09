@@ -24,6 +24,7 @@ import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Set;
 
 // classify_stage는 AI 내부 단계라 BE에서 쓰게 되면 추가한다
 @Entity
@@ -98,6 +99,10 @@ public class Transaction extends BaseEntity {
     @Column(nullable = false)
     private boolean isCanceled;
 
+    // 야근·업무로 답해 절약 후보에서 뺀 거래를 사용자가 다시 넣었다 (F-02)
+    @Column(nullable = false)
+    private boolean savingIncluded;
+
     // CODEF 중복 판정 키 (v5). 사용자 안에서 유일하다
     private String externalKey;
 
@@ -136,6 +141,18 @@ public class Transaction extends BaseEntity {
     // 확인 필요 거래를 사용자가 맞다고 확인했다
     public void confirmReview() {
         this.status = TransactionStatus.CONFIRMED;
+    }
+
+    // 야간 배달 질문에 야근으로 답한 거래는 줄일 수 없는 지출로 보고 절약 후보에서 뺀다 (F-02-2)
+    // TODO: 답 코드가 AI와 정해지면(BE↔AI 연동 명세 6절 3번) 그 값만 남긴다. 지금 AI는 한글 "야근"을 준다
+    public static final Set<String> UNAVOIDABLE_TAGS = Set.of("야근", "OVERTIME");
+
+    public boolean isSavingExcluded() {
+        return contextTag != null && UNAVOIDABLE_TAGS.contains(contextTag) && !savingIncluded;
+    }
+
+    public void includeInSaving() {
+        this.savingIncluded = true;
     }
 
     public boolean isOwnedBy(Long userId) {

@@ -5,6 +5,12 @@ import com.dothis.fintris.analysis.dto.SpendingAnalysisResponse.BiggestIncrease;
 import com.dothis.fintris.analysis.dto.SpendingAnalysisResponse.CategoryItem;
 import com.dothis.fintris.analysis.dto.SpendingAnalysisResponse.CompareTo;
 import com.dothis.fintris.analysis.dto.SpendingAnalysisResponse.TimeOfDay;
+import com.dothis.fintris.category.entity.Category;
+import com.dothis.fintris.category.entity.CategoryType;
+import com.dothis.fintris.transaction.entity.Transaction;
+import com.dothis.fintris.transaction.entity.TransactionDirection;
+import com.dothis.fintris.transaction.entity.TransactionSource;
+import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
@@ -14,11 +20,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -130,6 +138,30 @@ class SpendingAnalysisServiceTest {
                 tuple("MORNING", 0L), tuple("LUNCH", 1L), tuple("EVENING", 0L), tuple("NIGHT", 3L));
         assertThat(biggest.timeSummary()).isEqualTo("4번 중 3번이 밤 10시 이후였어요");
         assertThat(biggest.explanation()).isEqualTo("횟수가 3번에서 4번으로 늘었고, 한 번에 쓰는 돈은 비슷해요.");
+    }
+
+    @Test
+    @DisplayName("가장 많이 늘어난 카테고리에 야근으로 답한 거래가 있으면 절약 후보에서 뺐다고 알려 준다")
+    void excludedNote() {
+        givenSpent(SEPTEMBER, List.of(new CategorySpent(2L, "DELIVERY_DINING", "배달/외식", 3L, 82_000L)));
+        givenSpent(YearMonth.of(2026, 8), List.of(new CategorySpent(2L, "DELIVERY_DINING", "배달/외식", 1L, 10_000L)));
+        Category delivery = Category.builder().id(2L).code("DELIVERY_DINING").name("배달/외식")
+                .categoryType(CategoryType.EXPENSE).build();
+        List<Transaction> spent = new ArrayList<>();
+        for (long amount : new long[]{23_000, 23_000, 36_000}) {
+            Transaction t = Transaction.builder().occurredAt(LocalDateTime.of(2026, 9, 3, 23, 0)).amount(amount)
+                    .direction(TransactionDirection.OUT).category(delivery)
+                    .source(TransactionSource.CODEF).status(TransactionStatus.CONFIRMED).build();
+            ReflectionTestUtils.setField(t, "id", (long) spent.size() + 1);
+            spent.add(t);
+        }
+        ReflectionTestUtils.setField(spent.get(0), "contextTag", "야근");
+        ReflectionTestUtils.setField(spent.get(1), "contextTag", "야근");
+        when(transactionRepository.findSpent(USER_ID, SEPTEMBER.atDay(1).atStartOfDay(),
+                SEPTEMBER.plusMonths(1).atDay(1).atStartOfDay())).thenReturn(spent);
+
+        assertThat(spendingAnalysisService.getSpending(USER_ID, SEPTEMBER).biggestIncrease().excludedNote())
+                .isEqualTo("야근으로 답한 2건(46,000원)은 절약 후보에서 뺐어요");
     }
 
     @Test

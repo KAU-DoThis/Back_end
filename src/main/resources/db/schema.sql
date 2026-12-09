@@ -17,7 +17,6 @@
 --
 -- TBD
 --  - linked_accounts를 connections / linked_accounts로 나눌지 → 지금은 한 테이블
---  - saving_suggestions 저장 여부 → 맨 아래 주석으로만 둠
 --  - user_settings.nickname 필요 여부 → NULL 허용으로 둠
 -- =====================================================================
 
@@ -256,6 +255,7 @@ CREATE TABLE transactions (
     block_amount        BIGINT        NULL COMMENT '반영 블록에서 실제로 뺀 금액. 블록이 0에서 멈추면 거래 금액보다 작다. 되돌릴 때 이만큼만 돌려준다 (F-21)',
     excluded            TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '소비 제외: 입금·카드대금·현금 인출·본인 계좌 이동(AI excluded 또는 BE 판정)',
     is_canceled         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT 'resCancelYN=1 또는 KB 취소전표(음수). 부분취소는 amount에서 차감',
+    saving_included     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '야근으로 답해 절약 후보에서 뺀 거래를 사용자가 다시 넣음 (F-02)',
     external_key        VARCHAR(255)  NULL COMMENT '[v5] CODEF 중복 판정 키. 카드=기관+승인번호+승인일시, 은행=계좌+거래일시+금액+적요 해시. 취소 건은 같은 키로 기존 행 갱신',
     created_at          DATETIME(6)   NOT NULL,
     updated_at          DATETIME(6)   NOT NULL,
@@ -328,12 +328,18 @@ CREATE TABLE saving_goals (
     actual_amount       BIGINT       NULL,
     start_date          DATE         NOT NULL,
     end_date            DATE         NOT NULL,
-    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / ALLOCATED',
+    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / CANCELED (ALLOCATED는 응답 때 정함)',
     linked_block_id     BIGINT       NULL COMMENT '달성 시 배분할 목표형 블록',
+    suggestion_id       BIGINT       NULL COMMENT '어떤 절약 후보에서 만들었는지',
     confirmed_saving    BIGINT       NULL COMMENT '기준 - 실제 (0 미만이면 0)',
+    waiting_fund_id     BIGINT       NULL COMMENT '확정 때 만든 절약분 대기 자금. 옮길 돈이 없었으면 NULL',
+    confirmed_at        DATETIME(6)  NULL,
+    active_key          VARCHAR(50)  NULL COMMENT '진행 중일 때만 "사용자ID:카테고리ID". 같은 카테고리 진행 중 목표 중복을 막는다',
+    version             BIGINT       NOT NULL DEFAULT 0 COMMENT '@Version 낙관적 잠금',
     created_at          DATETIME(6)  NOT NULL,
     updated_at          DATETIME(6)  NOT NULL,
     PRIMARY KEY (saving_goal_id),
+    UNIQUE KEY uk_saving_goals_active_key (active_key),
     KEY idx_saving_goals_user_status (user_id, status),
     CONSTRAINT fk_saving_goals_user     FOREIGN KEY (user_id)         REFERENCES users (user_id),
     CONSTRAINT fk_saving_goals_category FOREIGN KEY (category_id)     REFERENCES categories (category_id),
@@ -467,22 +473,25 @@ CREATE TABLE coach_proposals (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- TBD: 절약 제안 저장이 필요하면 주석 해제
+-- 절약 후보 (F-02). 후보는 조회 때마다 계산하고, ID와 관심 없음·목표 설정 상태만 남긴다
 -- ---------------------------------------------------------------------
--- CREATE TABLE saving_suggestions (
---     saving_suggestion_id   BIGINT       NOT NULL AUTO_INCREMENT,
---     user_id                BIGINT       NOT NULL,
---     category_id            BIGINT       NOT NULL,
---     base_month             CHAR(7)      NOT NULL,
---     action_text            VARCHAR(255) NOT NULL,
---     expected_saving_amount BIGINT       NOT NULL,
---     status                 VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / GOAL_SET / DISMISSED',
---     created_at             DATETIME(6)  NOT NULL,
---     updated_at             DATETIME(6)  NOT NULL,
---     PRIMARY KEY (saving_suggestion_id),
---     CONSTRAINT fk_saving_suggestions_user     FOREIGN KEY (user_id)     REFERENCES users (user_id),
---     CONSTRAINT fk_saving_suggestions_category FOREIGN KEY (category_id) REFERENCES categories (category_id)
--- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE saving_suggestions (
+    saving_suggestion_id   BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id                BIGINT       NOT NULL,
+    category_id            BIGINT       NOT NULL,
+    base_month             CHAR(7)      NOT NULL COMMENT '후보를 뽑은 달 (yyyy-MM). 달마다 새 후보',
+    reason                 VARCHAR(20)  NOT NULL COMMENT 'INCREASED / REPEATED / DUPLICATE',
+    action_text            VARCHAR(255) NOT NULL,
+    base_amount            BIGINT       NOT NULL COMMENT '이번 달 쓴 돈',
+    expected_saving_amount BIGINT       NOT NULL,
+    status                 VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / GOAL_SET / DISMISSED',
+    created_at             DATETIME(6)  NOT NULL,
+    updated_at             DATETIME(6)  NOT NULL,
+    PRIMARY KEY (saving_suggestion_id),
+    UNIQUE KEY uk_saving_suggestions_month (user_id, category_id, base_month),
+    CONSTRAINT fk_saving_suggestions_user     FOREIGN KEY (user_id)     REFERENCES users (user_id),
+    CONSTRAINT fk_saving_suggestions_category FOREIGN KEY (category_id) REFERENCES categories (category_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 카테고리 시드 (F-20 초기 12개 + 이체 유형 4개)

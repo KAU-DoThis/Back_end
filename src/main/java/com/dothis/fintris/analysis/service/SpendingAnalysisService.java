@@ -122,7 +122,23 @@ public class SpendingAnalysisService {
         CategorySpent before = previousSpents.get(top.categoryId());
         String explanation = explanation(before == null ? 0 : before.count(), top.count(), previousAmount, top.amount());
         return new BiggestIncrease(top.categoryId(), top.name(), topChange, changeRate(topChange, previousAmount),
-                previousAmount, explanation, timeOfDay, timeSummary(times.size(), counts), null);
+                previousAmount, explanation, timeOfDay, timeSummary(times.size(), counts),
+                excludedNote(userId, top.categoryId(), period));
+    }
+
+    // 야근으로 답해 절약 후보에서 뺀 거래가 있으면 알려 준다 (F-02-2). 없으면 null
+    private String excludedNote(Long userId, Long categoryId, Period period) {
+        List<Transaction> excluded = transactionRepository.findSpent(userId,
+                        period.from().atStartOfDay(), period.to().plusDays(1).atStartOfDay()).stream()
+                .filter(t -> t.getCategory() != null && categoryId.equals(t.getCategory().getId()))
+                .filter(Transaction::isSavingExcluded)
+                .toList();
+        if (excluded.isEmpty()) {
+            return null;
+        }
+        Map<Long, Long> shares = myShares(excluded);
+        long amount = excluded.stream().mapToLong(t -> shares.getOrDefault(t.getId(), t.getAmount())).sum();
+        return String.format("야근으로 답한 %d건(%,d원)은 절약 후보에서 뺐어요", excluded.size(), amount);
     }
 
     // TODO: AI 설명 문장(/internal/ai/spending-comment) 형식이 정해지면 AI 문장을 먼저 쓰고, 실패하면 이 틀을 쓴다
@@ -154,7 +170,7 @@ public class SpendingAnalysisService {
     }
 
     // 이번 달은 지난달 같은 날짜까지 비교한다. 지난달에 그 날짜가 없으면(3/31 → 2월) 말일까지
-    static CompareTo compareTo(YearMonth previousMonth, int lastDay, boolean currentMonth) {
+    public static CompareTo compareTo(YearMonth previousMonth, int lastDay, boolean currentMonth) {
         LocalDate to = currentMonth
                 ? previousMonth.atDay(Math.min(lastDay, previousMonth.lengthOfMonth()))
                 : previousMonth.atEndOfMonth();

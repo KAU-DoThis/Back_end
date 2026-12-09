@@ -79,6 +79,14 @@ public class TransactionService {
         return withDutchPay(transaction);
     }
 
+    // 절약 후보에서 뺀 지출 다시 포함 (05 후보에서 뺀 지출). 빠져 있지 않은 거래면 그대로 둔다
+    @Transactional
+    public TransactionResponse includeInSaving(Long userId, Long transactionId) {
+        Transaction transaction = ownedTransaction(userId, transactionId);
+        transaction.includeInSaving();
+        return withDutchPay(transaction);
+    }
+
     // 확인 필요 거래 처리 (09 내역). KEEP은 확정, DELETE는 블록에서 뺀 돈을 돌려주고 지운다
     // 은행·카드에서 가져온 거래는 지워도 다음 동기화에 다시 들어오므로 직접 입력·결제 알림 거래만 지운다
     @Transactional

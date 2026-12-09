@@ -31,7 +31,7 @@ public class RecurringSpendingFinder {
     static final int REPEAT_MIN_COUNT = 4;
     static final int REPEAT_MIN_SHARE_PERCENT = 20;
     // 배달/외식, 카페/간식, 쇼핑/의류, 문화/여가, 생활/생필품(편의점이 주로 여기로 들어간다)
-    static final Set<String> REPEAT_CATEGORY_CODES = Set.of("DELIVERY_DINING", "CAFE", "SHOPPING", "LEISURE", "LIVING");
+    public static final Set<String> REPEAT_CATEGORY_CODES = Set.of("DELIVERY_DINING", "CAFE", "SHOPPING", "LEISURE", "LIVING");
     private static final String SUBSCRIPTION_CODE = "SUBSCRIPTION";
 
     private final RecurringPaymentDetector recurringPaymentDetector;

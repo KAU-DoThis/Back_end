@@ -74,6 +74,14 @@ public class TransactionController {
                 transactionService.changeCategory(userId, transactionId, request.categoryId()));
     }
 
+    @Operation(summary = "절약 후보에서 뺀 지출 다시 포함 (05)",
+            description = "야근·업무로 답해 절약 후보에서 뺀 거래를 다시 후보 계산에 넣는다. 맥락 답은 그대로 둔다")
+    @PatchMapping("/{transactionId}/saving-exclusion")
+    public ApiResponse<TransactionResponse> includeInSaving(@AuthenticationPrincipal Long userId,
+                                                            @PathVariable Long transactionId) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, transactionService.includeInSaving(userId, transactionId));
+    }
+
     @Operation(summary = "빠른 입력 미리보기",
             description = "문장에서 금액·내용·날짜를 읽고 차감될 블록을 보여 준다. 저장하지 않는다. 금액을 못 읽으면 400 MANUAL_PARSE_FAILED. "
                     + "카테고리 추천(AI)은 아직 없어 null")
