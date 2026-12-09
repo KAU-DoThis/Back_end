@@ -1,5 +1,6 @@
 package com.dothis.fintris.auth.service;
 
+import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
@@ -7,6 +8,7 @@ import com.dothis.fintris.auth.dto.LoginRequest;
 import com.dothis.fintris.auth.dto.PasswordChangeRequest;
 import com.dothis.fintris.auth.dto.SignupRequest;
 import com.dothis.fintris.auth.dto.TokenResponse;
+import com.dothis.fintris.auth.dto.WithdrawRequest;
 import com.dothis.fintris.auth.entity.RefreshToken;
 import com.dothis.fintris.auth.entity.SocialAccount;
 import com.dothis.fintris.auth.repository.RefreshTokenRepository;
@@ -44,6 +46,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final KakaoApiClient kakaoApiClient;
+    private final LinkedAccountService linkedAccountService;
     private final ObjectProvider<AuthService> self; // 프록시를 거쳐 트랜잭션을 적용하기 위해 사용
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
@@ -158,6 +161,31 @@ public class AuthService {
             throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
         }
         user.changePassword(passwordEncoder.encode(request.newPassword()));
+    }
+
+    // CODEF 해제 동안 DB 트랜잭션을 잡고 있지 않도록 확인·해제는 트랜잭션 밖에서 하고 마지막 기록만 트랜잭션으로 묶는다
+    // 거래·블록 등 데이터는 30일 뒤 지운다 (API 명세 v4 1장)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void withdraw(Long userId, WithdrawRequest request) {
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        if (user.getAuthProvider() == AuthProvider.EMAIL) {
+            String password = request == null ? null : request.password();
+            if (password == null || !passwordEncoder.matches(password, user.getPassword())) {
+                throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
+            }
+        }
+        linkedAccountService.unlinkAll(userId);
+        self.getObject().completeWithdraw(userId);
+    }
+
+    @Transactional
+    public void completeWithdraw(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        refreshTokenRepository.deleteAllByUserId(userId);
+        user.withdraw(LocalDateTime.now());
     }
 
     private TokenResponse issueTokens(User user) {

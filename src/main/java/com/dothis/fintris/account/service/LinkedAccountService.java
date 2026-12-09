@@ -167,6 +167,29 @@ public class LinkedAccountService {
         linkedAccountRepository.saveAll(sameInstitution);
     }
 
+    // 탈퇴 때 모든 연동을 끊는다. CODEF 해제에 실패해도 탈퇴는 막지 않고 기관 코드만 로그로 남긴다
+    public void unlinkAll(Long userId) {
+        List<LinkedAccount> accounts = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId);
+        accounts.stream()
+                .collect(Collectors.toMap(LinkedAccount::getInstitutionCode, account -> account, (a, b) -> a))
+                .values()
+                .forEach(account -> {
+                    try {
+                        CodefAccountResult result = codefAccountClient.unregister(
+                                account.getConnectedId(), account.getInstitutionCode(), account.getType());
+                        if (!result.isSuccess()) {
+                            log.warn("탈퇴 CODEF 해제 실패: institution={}, code={}", account.getInstitutionCode(), result.failureCode());
+                        }
+                    } catch (RuntimeException e) {
+                        log.warn("탈퇴 CODEF 해제 중 예외: institution={}", account.getInstitutionCode());
+                    }
+                });
+
+        LocalDateTime now = LocalDateTime.now(KST);
+        accounts.forEach(account -> account.unlink(now));
+        linkedAccountRepository.saveAll(accounts);
+    }
+
     // 저장하지 못한 채 CODEF에만 남는 등록을 지운다. 실패해도 원래 오류를 유지하고 로그에는 기관 코드만 남긴다
     private void rollbackRegistration(String connectedId, SupportedInstitution institution) {
         try {

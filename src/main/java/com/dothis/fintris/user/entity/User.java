@@ -69,6 +69,10 @@ public class User extends BaseEntity {
         }
     }
 
+    public void withdraw(LocalDateTime now) {
+        deletedAt = now;
+    }
+
     public void changePassword(String encodedPassword) {
         password = encodedPassword;
     }
