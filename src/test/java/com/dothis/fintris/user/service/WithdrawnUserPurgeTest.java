@@ -1,5 +1,6 @@
 package com.dothis.fintris.user.service;
 
+import com.dothis.fintris.user.repository.ConsentRepository;
 import com.dothis.fintris.user.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +22,7 @@ import static org.mockito.Mockito.when;
 class WithdrawnUserPurgeTest {
 
     @Mock UserRepository userRepository;
+    @Mock ConsentRepository consentRepository;
     @Mock JdbcTemplate jdbcTemplate;
     @Mock WithdrawnUserPurger purgerMock;
 
@@ -51,5 +54,29 @@ class WithdrawnUserPurgeTest {
         new WithdrawnUserPurgeScheduler(userRepository, purgerMock).purgeWithdrawnUsers();
 
         verify(purgerMock).purge(2L);
+    }
+
+    @Test
+    @DisplayName("CODEF 철회 사용자는 금융 데이터만 지우고 계정·동의는 남긴다")
+    void financialDataOnly() {
+        new WithdrawnUserPurger(jdbcTemplate).purgeFinancialData(7L);
+
+        verify(jdbcTemplate).update("DELETE FROM transactions WHERE user_id = ?", 7L);
+        verify(jdbcTemplate).update("DELETE FROM linked_accounts WHERE user_id = ?", 7L);
+        verify(jdbcTemplate).update(
+                "UPDATE user_settings SET blocks_confirmed = 0, blocks_confirmed_at = NULL WHERE user_id = ?", 7L);
+        verify(jdbcTemplate, never()).update("DELETE FROM consents WHERE user_id = ?", 7L);
+        verify(jdbcTemplate, never()).update("DELETE FROM users WHERE user_id = ? AND deleted_at IS NOT NULL", 7L);
+    }
+
+    @Test
+    @DisplayName("CODEF 철회 사용자 한 명이 실패해도 나머지는 지운다")
+    void codefPurgeContinuesAfterFailure() {
+        when(consentRepository.findUserIdsCodefWithdrawnBefore(any())).thenReturn(List.of(1L, 2L));
+        doThrow(new RuntimeException("fk")).when(purgerMock).purgeFinancialData(1L);
+
+        new CodefWithdrawnDataPurgeScheduler(consentRepository, purgerMock).purgeCodefWithdrawnData();
+
+        verify(purgerMock).purgeFinancialData(2L);
     }
 }
