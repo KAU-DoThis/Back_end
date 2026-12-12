@@ -21,4 +21,8 @@ public interface SavingGoalRepository extends JpaRepository<SavingGoal, Long> {
     // 확정 대상: 기간이 끝난(종료일이 오늘 이전) 진행 중 목표
     @EntityGraph(attributePaths = {"user", "category"})
     List<SavingGoal> findAllByStatusAndEndDateBefore(SavingGoalStatus status, LocalDate today);
+
+    // 절약분 나눌 돈의 내역(배분하기 요약 카드): 이 나눌 돈을 만든 확정 목표들
+    @EntityGraph(attributePaths = {"category"})
+    List<SavingGoal> findAllByWaitingFundIdOrderByIdAsc(Long waitingFundId);
 }
