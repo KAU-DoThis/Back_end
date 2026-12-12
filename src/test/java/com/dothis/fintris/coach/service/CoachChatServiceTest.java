@@ -63,6 +63,7 @@ class CoachChatServiceTest {
         verify(coachAiClient).chat(request.capture());
         assertThat(request.getValue().userId()).isEqualTo(USER_ID);
         assertThat(request.getValue().sessionId()).isEqualTo("session-1");
+        assertThat(request.getValue().requestId()).isNotBlank();
         assertThat(request.getValue().text()).isEqualTo("여행에서 생활비로 5만원 옮겨줘");
         assertThat(response).isEqualTo(new CoachMessageResponse("좋은 하루예요", null, true));
         verify(coachProposalService, never()).propose(any(), any());

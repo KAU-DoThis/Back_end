@@ -1,0 +1,182 @@
+package com.dothis.fintris.coach.client;
+
+import com.dothis.fintris.global.config.properties.AiProperties;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.ExpectedCount.times;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class CoachAiClientTest {
+
+    private static final String BASE = "http://ai.test";
+    private static final String STATUS_PATH = "/internal/ai/jobs/job-1?userId=123&sessionId=room-1";
+    private static final CoachAiRequest REQUEST =
+            new CoachAiRequest(123L, "room-1", "req-1", "여행으로 5만원 옮겨줘", List.of(), List.of());
+
+    private MockRestServiceServer server;
+    private CoachAiClient client;
+    private final List<Duration> sleeps = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        AiProperties properties = new AiProperties();
+        properties.setBaseUrl(BASE + "/");
+        properties.setInternalToken("token");
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        client = new CoachAiClient(properties, builder.build(), sleeps::add);
+    }
+
+    private void expectAccepted(String body) {
+        server.expect(requestTo(BASE + CoachAiClient.CHAT_PATH))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(CoachAiClient.INTERNAL_TOKEN_HEADER, "token"))
+                .andExpect(jsonPath("$.requestId").value("req-1"))
+                .andExpect(jsonPath("$.sessionId").value("room-1"))
+                .andRespond(withStatus(HttpStatus.ACCEPTED).contentType(MediaType.APPLICATION_JSON).body(body));
+    }
+
+    private void expectAccepted() {
+        expectAccepted("""
+                {"jobId":"job-1","status":"queued","statusUrl":"%s","pollAfterSeconds":1,
+                 "messageId":"m-1","messageSeq":1,"appended":false}""".formatted(STATUS_PATH));
+    }
+
+    private void expectStatus(String body) {
+        server.expect(requestTo(BASE + STATUS_PATH))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(CoachAiClient.INTERNAL_TOKEN_HEADER, "token"))
+                .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void 접수_후_완료될_때까지_폴링해_result를_돌려준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"running","activity":{"code":"working"},"result":null}""");
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":1,
+                 "result":{"text":"이동 제안이에요","transfer":{"fromBlockId":1,"toBlockId":8,"amount":50000}},
+                 "error":null}""");
+
+        Optional<CoachAiResponse> response = client.chat(REQUEST);
+
+        assertThat(response).contains(new CoachAiResponse("이동 제안이에요",
+                new CoachAiResponse.Transfer(1L, 8L, 50000L)));
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1));
+        server.verify();
+    }
+
+    @Test
+    void Job이_실패하면_비워서_돌려준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"failed","result":null,"error":{"code":"MODEL_TIMEOUT","retryable":true}}""");
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 취소된_Job도_비워서_돌려준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"cancelled","result":null,"error":null}""");
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 기다리는_시간을_넘기면_Job을_취소하고_비워서_돌려준다() {
+        expectAccepted();
+        int polls = (int) CoachAiClient.MAX_WAIT.toSeconds();
+        server.expect(times(polls), requestTo(BASE + STATUS_PATH))
+                .andRespond(withSuccess("""
+                        {"jobId":"job-1","status":"running"}""", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/internal/ai/jobs/job-1/cancel?userId=123&sessionId=room-1"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(CoachAiClient.INTERNAL_TOKEN_HEADER, "token"))
+                .andRespond(withSuccess("""
+                        {"jobId":"job-1","status":"cancelled"}""", MediaType.APPLICATION_JSON));
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        assertThat(sleeps).hasSize(polls);
+        server.verify();
+    }
+
+    @Test
+    void 되묻는_질문은_선택지와_함께_답으로_보여준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"waiting_for_user","appliedInputSeq":1,
+                 "interaction":{"type":"question","questionId":"q-7","question":"한 달 목표 지출액은 얼마야?",
+                                "options":["5만원","6만원"],"allowFreeText":false}}""");
+
+        assertThat(client.chat(REQUEST))
+                .contains(new CoachAiResponse("한 달 목표 지출액은 얼마야?\n(5만원 / 6만원)", null));
+        server.verify();
+    }
+
+    @Test
+    void 이어_붙인_입력이_반영되기_전의_질문은_건너뛰고_계속_기다린다() {
+        expectAccepted("""
+                {"jobId":"job-1","status":"waiting_for_user","statusUrl":"%s","pollAfterSeconds":2,
+                 "messageId":"m-2","messageSeq":2,"appended":true}""".formatted(STATUS_PATH));
+        expectStatus("""
+                {"jobId":"job-1","status":"waiting_for_user","appliedInputSeq":1,
+                 "interaction":{"type":"question","questionId":"q-7","question":"이전 질문","options":[]}}""");
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":2,"result":{"text":"알겠어요","transfer":null}}""");
+
+        assertThat(client.chat(REQUEST)).contains(new CoachAiResponse("알겠어요", null));
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(2), Duration.ofSeconds(2));
+        server.verify();
+    }
+
+    @Test
+    void 상태_주소가_다른_호스트면_따라가지_않는다() {
+        expectAccepted("""
+                {"jobId":"job-1","status":"queued","statusUrl":"https://evil.test/jobs/job-1","pollAfterSeconds":1}""");
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        assertThat(sleeps).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 접수가_거절되면_비워서_돌려준다() {
+        server.expect(requestTo(BASE + CoachAiClient.CHAT_PATH))
+                .andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT));
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 완료됐는데_문장이_비었으면_비워서_돌려준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","result":{"text":" ","transfer":null}}""");
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+}
