@@ -2,6 +2,7 @@ package com.dothis.fintris.contextquestion.service;
 
 import com.dothis.fintris.analysis.service.TimeSlot;
 import com.dothis.fintris.category.entity.Category;
+import com.dothis.fintris.category.repository.CategoryRepository;
 import com.dothis.fintris.category.entity.CategoryType;
 import com.dothis.fintris.contextquestion.code.ContextRuleErrorCode;
 import com.dothis.fintris.contextquestion.dto.ContextRuleResponse;
@@ -46,6 +47,7 @@ class ContextRuleServiceTest {
 
     @Mock ContextRuleRepository contextRuleRepository;
     @Mock ContextQuestionRepository contextQuestionRepository;
+    @Mock CategoryRepository categoryRepository;
     @InjectMocks ContextRuleService service;
 
     private User user(Long id) {
@@ -83,9 +85,12 @@ class ContextRuleServiceTest {
     }
 
     @Test
-    @DisplayName("답한 질문의 가맹점·시간대와 거래 카테고리로 규칙을 만든다")
+    @DisplayName("답한 질문의 가맹점·시간대와 고른 답의 카테고리로 규칙을 만든다 (거래 카테고리가 나중에 바뀌어도)")
     void createCategoryRule() {
-        question(QuestionType.UNKNOWN_ITEM, "네이버페이", living(), "LIVING");
+        Category shopping = Category.builder().code("SHOPPING").name("쇼핑/의류").categoryType(CategoryType.EXPENSE)
+                .displayOrder(8).build();
+        question(QuestionType.UNKNOWN_ITEM, "네이버페이", shopping, "LIVING");
+        when(categoryRepository.findByCode("LIVING")).thenReturn(Optional.of(living()));
         when(contextRuleRepository.save(any(ContextRule.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ContextRuleResponse response = service.create(USER_ID, QUESTION_ID);
@@ -94,8 +99,18 @@ class ContextRuleServiceTest {
         verify(contextRuleRepository).save(saved.capture());
         assertThat(saved.getValue().getMatch()).isEqualTo(new RuleMatch("네이버페이", TimeSlot.EVENING, null));
         assertThat(saved.getValue().getTag()).isNull();
+        assertThat(saved.getValue().getCategory().getCode()).isEqualTo("LIVING");
         assertThat(response.target()).isEqualTo("네이버페이 · 저녁 15~22시");
         assertThat(response.answer()).isEqualTo("생활/생필품");
+    }
+
+    @Test
+    @DisplayName("더치페이로 답한 질문은 규칙으로 만들 수 없다")
+    void dutchPayAnswerCannotBeRule() {
+        question(QuestionType.UNKNOWN_ITEM, "네이버페이", null, "DUTCH_PAY");
+
+        assertThat(errorOf(() -> service.create(USER_ID, QUESTION_ID))).isEqualTo(ContextRuleErrorCode.CONTEXT_RULE_DUTCH_PAY);
+        verify(contextRuleRepository, never()).save(any());
     }
 
     @Test
@@ -112,7 +127,9 @@ class ContextRuleServiceTest {
     @Test
     @DisplayName("개인 송금 규칙은 받는 사람으로 맞춘다")
     void createTransferRule() {
-        question(QuestionType.PERSONAL_TRANSFER, "김*수", null, "DUTCH_PAY");
+        question(QuestionType.PERSONAL_TRANSFER, "김*수", null, "GIFT");
+        when(categoryRepository.findByCode("GIFT")).thenReturn(Optional.of(Category.builder().code("GIFT")
+                .name("선물/경조사").categoryType(CategoryType.TRANSFER).displayOrder(14).build()));
         when(contextRuleRepository.save(any(ContextRule.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(service.create(USER_ID, QUESTION_ID).target()).isEqualTo("김*수에게 보낸 돈");

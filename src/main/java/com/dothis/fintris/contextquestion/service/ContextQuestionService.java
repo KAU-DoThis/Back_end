@@ -38,7 +38,7 @@ public class ContextQuestionService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final String FREE_TEXT_NOTICE = "적은 내용은 분류에만 쓰고 저장하지 않아요";
 
-    private static final String DUTCH_PAY = "DUTCH_PAY";
+    static final String DUTCH_PAY = "DUTCH_PAY";
 
     private final ContextQuestionRepository contextQuestionRepository;
     private final ContextRuleRepository contextRuleRepository;

@@ -1,5 +1,7 @@
 package com.dothis.fintris.contextquestion.service;
 
+import com.dothis.fintris.category.entity.Category;
+import com.dothis.fintris.category.repository.CategoryRepository;
 import com.dothis.fintris.contextquestion.code.ContextQuestionErrorCode;
 import com.dothis.fintris.contextquestion.code.ContextRuleErrorCode;
 import com.dothis.fintris.contextquestion.dto.ContextRuleResponse;
@@ -11,7 +13,6 @@ import com.dothis.fintris.contextquestion.entity.RuleMatch;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.contextquestion.repository.ContextRuleRepository;
 import com.dothis.fintris.global.exception.GeneralException;
-import com.dothis.fintris.transaction.entity.Transaction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ public class ContextRuleService {
 
     private final ContextRuleRepository contextRuleRepository;
     private final ContextQuestionRepository contextQuestionRepository;
+    private final CategoryRepository categoryRepository;
 
     @Transactional
     public ContextRuleResponse create(Long userId, Long questionId) {
@@ -38,6 +40,10 @@ public class ContextRuleService {
         if (question.getStatus() != QuestionStatus.ANSWERED) {
             throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_NOT_ANSWERED);
         }
+        // 더치페이로 답한 질문은 카테고리를 바꾸지 않아서 자동으로 적용할 답이 없다
+        if (ContextQuestionService.DUTCH_PAY.equals(question.getAnswerTag())) {
+            throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_DUTCH_PAY);
+        }
         RuleMatch match = RuleMatch.of(question.getType(), question.getTransaction());
         if (match == null) {
             throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_NO_MATCH);
@@ -48,14 +54,15 @@ public class ContextRuleService {
             throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_DUPLICATE);
         }
 
-        // 카테고리 답은 답할 때 거래에 이미 반영돼 있다
-        Transaction transaction = question.getTransaction();
+        // 거래 카테고리는 나중에 바뀔 수 있어서 질문에서 고른 답의 카테고리를 저장한다
         boolean lateNight = question.getType() == QuestionType.LATE_NIGHT_FOOD;
+        Category category = lateNight ? null : categoryRepository.findByCode(question.getAnswerTag())
+                .orElseThrow(() -> GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_INVALID_OPTION));
         ContextRule rule = contextRuleRepository.save(ContextRule.builder()
                 .user(question.getUser())
                 .questionType(question.getType())
                 .match(match)
-                .category(lateNight ? null : transaction.getCategory())
+                .category(category)
                 .tag(lateNight ? question.getAnswerTag() : null)
                 .build());
         return ContextRuleResponse.from(rule);
