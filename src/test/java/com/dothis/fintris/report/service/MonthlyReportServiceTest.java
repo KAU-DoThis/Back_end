@@ -178,8 +178,8 @@ class MonthlyReportServiceTest {
                 800_000L);
         when(blockRepository.findAllByUser_IdOrderByDisplayOrderAsc(USER_ID))
                 .thenReturn(List.of(living, rent, travel));
-        // 월세: 9/25까지 600,000원 납부 → 100%
-        when(transactionRepository.sumBlockSpent(2L, SEP_1, LocalDateTime.of(2026, 9, 26, 0, 0)))
+        // 월세: 납부일 9/25 앞뒤 3일(9/22~9/28) 안에 600,000원 납부 → 100%
+        when(transactionRepository.sumBlockSpent(2L, LocalDateTime.of(2026, 9, 22, 0, 0), LocalDateTime.of(2026, 9, 29, 0, 0)))
                 .thenReturn(new BlockSpent(600_000L, 600_000L));
         // 생활비: 매일 10,000원씩 → 30일 모두 안전 → 100%
         when(transactionRepository.sumBlockSpentByDay(1L, SEP_1, OCT_1)).thenReturn(
@@ -190,7 +190,7 @@ class MonthlyReportServiceTest {
         when(blockTransferRepository.sumOutSince(4L, SEP_1)).thenReturn(0L);
         when(blockTransferRepository.sumInSince(4L, OCT_1)).thenReturn(50_000L);
         when(blockTransferRepository.sumOutSince(4L, OCT_1)).thenReturn(0L);
-        lenient().when(transactionRepository.sumBlockSpent(eq(2L), eq(AUG_1), any()))
+        lenient().when(transactionRepository.sumBlockSpent(eq(2L), eq(LocalDateTime.of(2026, 8, 22, 0, 0)), any()))
                 .thenReturn(new BlockSpent(0L, 0L));
         lenient().when(transactionRepository.sumBlockSpentByDay(1L, AUG_1, SEP_1)).thenReturn(List.of());
         lenient().when(blockTransferRepository.sumInSince(eq(4L), eq(AUG_1))).thenReturn(150_000L);
@@ -218,9 +218,11 @@ class MonthlyReportServiceTest {
         BlockRule.MatchCondition match = new BlockRule.MatchCondition(null, null, null, null, 3, null);
         Block rent = block(2L, BlockType.FIXED, "월세", new BlockRule(null, null, null, 30, 600_000L, match, null), null);
         when(blockRepository.findAllByUser_IdOrderByDisplayOrderAsc(USER_ID)).thenReturn(List.of(rent));
-        when(transactionRepository.sumBlockSpent(2L, SEP_1, LocalDateTime.of(2026, 10, 4, 0, 0)))
+        // 9/30 앞뒤 3일 = 9/27~10/3
+        when(transactionRepository.sumBlockSpent(2L, LocalDateTime.of(2026, 9, 27, 0, 0), LocalDateTime.of(2026, 10, 4, 0, 0)))
                 .thenReturn(new BlockSpent(600_000L, 600_000L));
-        lenient().when(transactionRepository.sumBlockSpent(eq(2L), eq(AUG_1), any())).thenReturn(new BlockSpent(0L, 0L));
+        lenient().when(transactionRepository.sumBlockSpent(eq(2L), eq(LocalDateTime.of(2026, 8, 27, 0, 0)), any()))
+                .thenReturn(new BlockSpent(0L, 0L));
 
         assertThat(fixedRate()).isEqualTo(100);
     }
@@ -236,13 +238,48 @@ class MonthlyReportServiceTest {
         ReflectionTestUtils.setField(deletedBefore, "deletedAt", LocalDateTime.of(2026, 8, 20, 12, 0));
         when(blockRepository.findAllByUser_IdOrderByDisplayOrderAsc(USER_ID))
                 .thenReturn(List.of(later, deletedAfter, deletedBefore));
-        when(transactionRepository.sumBlockSpent(3L, SEP_1, LocalDateTime.of(2026, 9, 26, 0, 0)))
+        // 넓은 조건 스텁을 먼저 두고 9월 범위 스텁을 나중에 둔다 (나중에 등록한 스텁이 우선)
+        lenient().when(transactionRepository.sumBlockSpent(eq(3L), any(), any())).thenReturn(new BlockSpent(0L, 0L));
+        lenient().when(transactionRepository.sumBlockSpent(eq(5L), any(), any())).thenReturn(new BlockSpent(0L, 0L));
+        when(transactionRepository.sumBlockSpent(3L, LocalDateTime.of(2026, 9, 22, 0, 0), LocalDateTime.of(2026, 9, 29, 0, 0)))
                 .thenReturn(new BlockSpent(600_000L, 600_000L));
-        lenient().when(transactionRepository.sumBlockSpent(eq(3L), eq(AUG_1), any())).thenReturn(new BlockSpent(0L, 0L));
-        lenient().when(transactionRepository.sumBlockSpent(eq(5L), eq(AUG_1), any())).thenReturn(new BlockSpent(0L, 0L));
 
         // 9월 대상은 삭제 전 월세 하나뿐이고 냈으니 100%
         assertThat(fixedRate()).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("고정지출: 10월 리포트는 10월 납부일 앞뒤만 봐서, 9월분으로 센 10/2 결제를 다시 세지 않는다")
+    void fixedNotCountedTwice() {
+        BlockRule.MatchCondition match = new BlockRule.MatchCondition(null, null, null, null, 3, null);
+        Block rent = block(2L, BlockType.FIXED, "월세", new BlockRule(null, null, null, 30, 600_000L, match, null), null);
+        when(blockRepository.findAllByUser_IdOrderByDisplayOrderAsc(USER_ID)).thenReturn(List.of(rent));
+        // 10월 납부 범위 10/27~11/2: 10/2 결제는 들어가지 않는다
+        when(transactionRepository.sumBlockSpent(2L, LocalDateTime.of(2026, 10, 27, 0, 0), LocalDateTime.of(2026, 11, 3, 0, 0)))
+                .thenReturn(new BlockSpent(0L, 0L));
+        lenient().when(transactionRepository.sumBlockSpent(eq(2L), eq(LocalDateTime.of(2026, 9, 27, 0, 0)), any()))
+                .thenReturn(new BlockSpent(600_000L, 600_000L));
+
+        Integer rate = service.getMonthly(USER_ID, YearMonth.of(2026, 10)).score().items().stream()
+                .filter(i -> i.key().equals("FIXED")).findFirst().orElseThrow().rate();
+
+        assertThat(rate).isZero();
+    }
+
+    @Test
+    @DisplayName("생활비 페이스: 달 중간에 쓰기 시작했으면 그날부터 말일까지를 기간으로 본다")
+    void paceFromUsageStart() {
+        usingSince(LocalDate.of(2026, 9, 16));
+        Block living = block(1L, BlockType.SPENDING, "생활비", new BlockRule(300_000L, 1, null, null, null, null, null), null);
+        when(blockRepository.findAllByUser_IdOrderByDisplayOrderAsc(USER_ID)).thenReturn(List.of(living));
+        // 9/16에 100,000원 → 15일 기간 기준 첫날 소진 33% vs 경과 6.7%로 안전이 아니다
+        when(transactionRepository.sumBlockSpentByDay(1L, SEP_1, OCT_1))
+                .thenReturn(List.of(new DayTotal(LocalDate.of(2026, 9, 16), 100_000L)));
+
+        Integer rate = service.getMonthly(USER_ID, SEP).score().items().stream()
+                .filter(i -> i.key().equals("PACE")).findFirst().orElseThrow().rate();
+
+        assertThat(rate).isLessThan(100);
     }
 
     @Test

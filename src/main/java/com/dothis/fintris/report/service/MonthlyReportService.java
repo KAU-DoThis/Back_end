@@ -22,6 +22,7 @@ import com.dothis.fintris.saving.service.SavingGoalCalculator;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.DayTotal;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
+import com.dothis.fintris.transaction.service.BlockTargetResolver;
 import com.dothis.fintris.user.entity.UserSetting;
 import com.dothis.fintris.user.repository.UserSettingRepository;
 import lombok.RequiredArgsConstructor;
@@ -263,13 +264,14 @@ public class MonthlyReportService {
             if (payDate.isAfter(period.to()) || payDate.isBefore(from) || block.getStartDate().isAfter(payDate)) {
                 continue;
             }
-            // 허용 일수만큼 납부일 뒤까지 본다. 다음 달로 넘어가도 그 납부로 인정한다 (9/30 + 3일 → 10/3까지)
+            // 거래를 이 블록에 연결할 때와 같은 기준: 납부일 앞뒤 허용 일수(생략하면 3일) 안의 결제만 이 달 납부로 센다
+            // 다음 달로 넘어가도 인정하고(9/30 + 3일 → 10/3까지), 각 달의 범위가 겹치지 않아 한 결제가 두 달에 잡히지 않는다
             int window = rule.matchCondition() != null && rule.matchCondition().dayWindow() != null
-                    ? rule.matchCondition().dayWindow() : 0;
+                    ? rule.matchCondition().dayWindow() : BlockTargetResolver.DEFAULT_DAY_WINDOW;
             LocalDate deadline = payDate.plusDays(window);
             LocalDate until = deadline.isAfter(today) ? today : deadline;
-            long amount = transactionRepository.sumBlockSpent(block.getId(), period.from().atStartOfDay(),
-                    until.plusDays(1).atStartOfDay()).spent();
+            long amount = transactionRepository.sumBlockSpent(block.getId(),
+                    payDate.minusDays(window).atStartOfDay(), until.plusDays(1).atStartOfDay()).spent();
             boolean ok = amount >= rule.payAmount();
             // 아직 허용 기간이 남았는데 안 냈으면 미납으로 판정하지 않는다
             if (!ok && deadline.isAfter(today)) {
@@ -308,7 +310,8 @@ public class MonthlyReportService {
         if (counted.length > 0) {
             counted[0] += before;
         }
-        return ReportScoreCalculator.paceRate(counted, living.getRule().monthlyAmount(), period.from(),
+        // 달 중간에 쓰기 시작했으면 블록의 실제 기간(시작한 날 ~ 말일)으로 경과율을 잰다
+        return ReportScoreCalculator.paceRate(counted, living.getRule().monthlyAmount(), from,
                 period.monthEnd(), from);
     }
 
