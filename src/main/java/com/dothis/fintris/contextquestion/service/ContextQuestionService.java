@@ -37,6 +37,8 @@ public class ContextQuestionService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final String FREE_TEXT_NOTICE = "적은 내용은 분류에만 쓰고 저장하지 않아요";
 
+    private static final String DUTCH_PAY = "DUTCH_PAY";
+
     private final ContextQuestionRepository contextQuestionRepository;
     private final ContextRuleRepository contextRuleRepository;
     private final CategoryRepository categoryRepository;
@@ -59,7 +61,8 @@ public class ContextQuestionService {
     }
 
     // 야간 배달 답은 맥락만 남기고, 나머지는 고른 카테고리로 확정한 뒤 블록 반영을 다시 맞춘다
-    // TODO: 더치페이로 답하면 더치페이 만들기로 이어 준다 (N-06-3, 더치페이 머지 후)
+    // 더치페이 답은 카테고리를 바꾸지 않는다. 이체 카테고리로 바꾸면 내 몫까지 소비에서 빠지기 때문이다.
+    // 앱은 tag가 DUTCH_PAY면 더치페이 만들기로 이어 주고, 묶은 뒤 내 몫만 소비로 센다 (N-06)
     @Transactional
     public ContextAnswerResponse answer(Long userId, Long questionId, String tag) {
         ContextQuestion question = contextQuestionRepository.findById(questionId)
@@ -80,6 +83,10 @@ public class ContextQuestionService {
         if (question.getType() == QuestionType.LATE_NIGHT_FOOD) {
             transaction.tagContext(tag);
             resultText = ContextQuestionText.CONTEXT_SAVED;
+        } else if (DUTCH_PAY.equals(tag)) {
+            question.answer(tag, LocalDateTime.now(KST));
+            return new ContextAnswerResponse(question.getId(), tag, ContextQuestionText.DUTCH_PAY_NEXT,
+                    TransactionResponse.from(transaction), null);
         } else {
             // 선택지는 AI가 준 카테고리 코드라 없으면 시드와 AI 사전이 어긋난 것이다
             Category category = categoryRepository.findByCode(tag)

@@ -56,6 +56,7 @@ public final class ContextQuestionText {
 
     public static final String PENDING_SUB_TEXT = "답해주면 소비 분석이 정확해져요";
     static final String CONTEXT_SAVED = "알려줘서 고마워요. 답을 기록해 뒀어요";
+    static final String DUTCH_PAY_NEXT = "받은 돈과 함께 더치페이로 묶으면 내 몫만 쓴 돈으로 셀게요";
 
     // 답변 결과 문장. 예: "생활/생필품으로 바꾸고 생활비 블록에 그대로 둬요"
     public static String categoryChanged(String categoryName, Block before, Block after) {

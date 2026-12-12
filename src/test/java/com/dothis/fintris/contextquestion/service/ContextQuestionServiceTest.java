@@ -177,6 +177,23 @@ class ContextQuestionServiceTest {
     }
 
     @Test
+    @DisplayName("더치페이로 답하면 카테고리를 바꾸지 않고 더치페이로 묶도록 안내한다")
+    void answerDutchPay() {
+        Transaction transaction = transaction(TransactionStatus.NEEDS_REVIEW);
+        ContextQuestion question = given(USER_ID, QuestionType.UNKNOWN_ITEM,
+                List.of("LIVING", "FOOD", "SHOPPING", "ETC", "DUTCH_PAY"), transaction);
+
+        ContextAnswerResponse response = service.answer(USER_ID, QUESTION_ID, "DUTCH_PAY");
+
+        assertThat(transaction.getCategory()).isNull();
+        assertThat(question.getStatus()).isEqualTo(QuestionStatus.ANSWERED);
+        assertThat(response.tag()).isEqualTo("DUTCH_PAY");
+        assertThat(response.resultText()).isEqualTo(ContextQuestionText.DUTCH_PAY_NEXT);
+        assertThat(response.suggestRule()).isNull();
+        verify(blockReflector, never()).reconcile(any(), any());
+    }
+
+    @Test
     @DisplayName("선택지에 없는 답이면 400")
     void answerInvalidOption() {
         given(USER_ID, QuestionType.UNKNOWN_ITEM, List.of("LIVING", "ETC"), transaction(TransactionStatus.NEEDS_REVIEW));
