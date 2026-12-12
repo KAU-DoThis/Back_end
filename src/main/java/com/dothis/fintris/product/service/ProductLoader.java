@@ -5,6 +5,7 @@ import com.dothis.fintris.product.client.FssProductClient.BaseInfo;
 import com.dothis.fintris.product.client.FssProductClient.Option;
 import com.dothis.fintris.product.client.FssProductClient.SavingPage;
 import com.dothis.fintris.product.entity.Product;
+import com.dothis.fintris.product.entity.ProductSector;
 import com.dothis.fintris.product.entity.ProductType;
 import com.dothis.fintris.product.entity.RateType;
 import com.dothis.fintris.product.entity.ReserveType;
@@ -29,7 +30,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ProductLoader {
 
-    static final List<String> SECTORS = List.of("020000", "030300"); // 은행, 저축은행
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -56,15 +56,15 @@ public class ProductLoader {
     List<Product> fetchSavings() {
         LocalDate today = LocalDate.now(KST);
         Map<String, Product> products = new LinkedHashMap<>();
-        for (String sector : SECTORS) {
+        for (ProductSector sector : ProductSector.values()) {
             int maxPage = 1;
             for (int page = 1; page <= maxPage; page++) {
-                SavingPage result = fssProductClient.fetchSavings(sector, page);
+                SavingPage result = fssProductClient.fetchSavings(sector.getTopFinGrpNo(), page);
                 maxPage = result.maxPageNo();
                 Map<String, BaseInfo> bases = new HashMap<>();
                 result.baseList().forEach(base -> bases.put(key(base.finCoNo(), base.finPrdtCd()), base));
                 for (Option option : result.optionList()) {
-                    Product product = toProduct(bases.get(key(option.finCoNo(), option.finPrdtCd())), option, today);
+                    Product product = toProduct(sector, bases.get(key(option.finCoNo(), option.finPrdtCd())), option, today);
                     if (product != null) {
                         products.putIfAbsent(product.optionKey(), product);
                     }
@@ -75,7 +75,7 @@ public class ProductLoader {
     }
 
     // 기간·금리·유형을 알 수 없는 행은 비교할 수 없어 건너뛴다
-    static Product toProduct(BaseInfo base, Option option, LocalDate today) {
+    static Product toProduct(ProductSector sector, BaseInfo base, Option option, LocalDate today) {
         RateType rateType = switch (String.valueOf(option.intrRateType())) {
             case "S" -> RateType.SIMPLE;
             case "M" -> RateType.COMPOUND;
@@ -92,6 +92,7 @@ public class ProductLoader {
         }
         return Product.builder()
                 .type(ProductType.SAVINGS)
+                .sector(sector)
                 .finCoNo(base.finCoNo())
                 .finPrdtCd(base.finPrdtCd())
                 .institution(base.korCoNm())
@@ -104,6 +105,7 @@ public class ProductLoader {
                 .conditions(base.spclCnd())
                 .joinWay(base.joinWay())
                 .joinMember(base.joinMember())
+                .joinRestricted(!"1".equals(base.joinDeny()))
                 .maxLimit(base.maxLimit())
                 .baseDate(parseDay(base.dclsStrtDay(), today))
                 .build();

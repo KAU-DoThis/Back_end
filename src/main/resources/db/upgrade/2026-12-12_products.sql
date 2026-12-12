@@ -12,6 +12,7 @@ SET NAMES utf8mb4;
 CREATE TABLE products (
     product_id          BIGINT        NOT NULL AUTO_INCREMENT,
     type                VARCHAR(20)   NOT NULL COMMENT 'SAVINGS(적금)',
+    sector              VARCHAR(20)   NOT NULL COMMENT 'BANK(은행) / SAVINGS_BANK(저축은행)',
     fin_co_no           VARCHAR(20)   NOT NULL COMMENT '금융회사 코드',
     fin_prdt_cd         VARCHAR(50)   NOT NULL COMMENT '금융상품 코드',
     institution         VARCHAR(100)  NOT NULL COMMENT '금융회사 이름',
@@ -24,6 +25,7 @@ CREATE TABLE products (
     conditions          TEXT          NULL COMMENT '우대 조건 원문',
     join_way            VARCHAR(255)  NULL,
     join_member         VARCHAR(255)  NULL COMMENT '가입 대상 원문',
+    join_restricted     TINYINT(1)    NOT NULL COMMENT '공시의 가입 제한(서민전용·일부제한)이 있는지',
     max_limit           BIGINT        NULL COMMENT '최고 한도(원). 없으면 NULL',
     base_date           DATE          NOT NULL COMMENT '금리 기준일(공시 시작일)',
     created_at          DATETIME(6)   NOT NULL,

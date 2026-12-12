@@ -5,6 +5,7 @@ import com.dothis.fintris.product.client.FssProductClient.BaseInfo;
 import com.dothis.fintris.product.client.FssProductClient.Option;
 import com.dothis.fintris.product.client.FssProductClient.SavingPage;
 import com.dothis.fintris.product.entity.Product;
+import com.dothis.fintris.product.entity.ProductSector;
 import com.dothis.fintris.product.entity.ProductType;
 import com.dothis.fintris.product.entity.RateType;
 import com.dothis.fintris.product.entity.ReserveType;
@@ -35,7 +36,7 @@ class ProductLoaderTest {
     @InjectMocks ProductLoader productLoader;
 
     private static final BaseInfo BASE = new BaseInfo("0010001", "WR0001F", "우리은행", "우리SUPER주거래적금",
-            "영업점,인터넷", "급여 이체 시 연 0.7%p", "실명의 개인", null, "20261201");
+            "영업점,인터넷", "급여 이체 시 연 0.7%p", "실명의 개인", "1", null, "20261201");
 
     private static Option option(String rateType, String reserveType, Integer term, String rate) {
         return new Option("0010001", "WR0001F", rateType, reserveType, term, rate == null ? null : new BigDecimal(rate),
@@ -45,9 +46,11 @@ class ProductLoaderTest {
     @Test
     @DisplayName("공시의 상품 정보와 기간별 금리를 합쳐 한 행으로 만든다")
     void toProduct() {
-        Product product = ProductLoader.toProduct(BASE, option("S", "F", 12, "2.70"), LocalDate.of(2026, 12, 12));
+        Product product = ProductLoader.toProduct(ProductSector.BANK, BASE, option("S", "F", 12, "2.70"), LocalDate.of(2026, 12, 12));
 
         assertThat(product.getType()).isEqualTo(ProductType.SAVINGS);
+        assertThat(product.getSector()).isEqualTo(ProductSector.BANK);
+        assertThat(product.isJoinRestricted()).isFalse();
         assertThat(product.getInstitution()).isEqualTo("우리은행");
         assertThat(product.getTermMonths()).isEqualTo(12);
         assertThat(product.getRateType()).isEqualTo(RateType.SIMPLE);
@@ -61,10 +64,10 @@ class ProductLoaderTest {
     @DisplayName("기간·금리·유형을 모르거나 상품 정보가 없는 행은 건너뛴다")
     void skipsUnknown() {
         LocalDate today = LocalDate.of(2026, 12, 12);
-        assertThat(ProductLoader.toProduct(BASE, option("X", "S", 12, "2.7"), today)).isNull();
-        assertThat(ProductLoader.toProduct(BASE, option("S", "S", null, "2.7"), today)).isNull();
-        assertThat(ProductLoader.toProduct(BASE, option("S", "S", 12, null), today)).isNull();
-        assertThat(ProductLoader.toProduct(null, option("S", "S", 12, "2.7"), today)).isNull();
+        assertThat(ProductLoader.toProduct(ProductSector.BANK, BASE, option("X", "S", 12, "2.7"), today)).isNull();
+        assertThat(ProductLoader.toProduct(ProductSector.BANK, BASE, option("S", "S", null, "2.7"), today)).isNull();
+        assertThat(ProductLoader.toProduct(ProductSector.BANK, BASE, option("S", "S", 12, null), today)).isNull();
+        assertThat(ProductLoader.toProduct(ProductSector.BANK, null, option("S", "S", 12, "2.7"), today)).isNull();
     }
 
     @Test

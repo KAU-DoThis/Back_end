@@ -1,6 +1,7 @@
 package com.dothis.fintris.product.service;
 
 import com.dothis.fintris.product.entity.Product;
+import com.dothis.fintris.product.entity.ProductSector;
 import com.dothis.fintris.product.entity.ProductType;
 import com.dothis.fintris.product.entity.RateType;
 import com.dothis.fintris.product.entity.ReserveType;
@@ -27,7 +28,7 @@ class ProductStoreTest {
     @InjectMocks ProductStore productStore;
 
     private static Product product(String code, String rate) {
-        return Product.builder().type(ProductType.SAVINGS).finCoNo("0010001").finPrdtCd(code).institution("우리은행")
+        return Product.builder().type(ProductType.SAVINGS).sector(ProductSector.BANK).finCoNo("0010001").finPrdtCd(code).institution("우리은행")
                 .name("적금 " + code).termMonths(12).rateType(RateType.SIMPLE).reserveType(ReserveType.FIXED)
                 .baseRate(new BigDecimal(rate)).baseDate(LocalDate.of(2026, 12, 1)).build();
     }

@@ -81,6 +81,7 @@ public class FssProductClient {
             @JsonProperty("join_way") String joinWay,
             @JsonProperty("spcl_cnd") String spclCnd,
             @JsonProperty("join_member") String joinMember,
+            @JsonProperty("join_deny") String joinDeny, // 1 제한없음, 2 서민전용, 3 일부제한
             @JsonProperty("max_limit") Long maxLimit,
             @JsonProperty("dcls_strt_day") String dclsStrtDay
     ) {

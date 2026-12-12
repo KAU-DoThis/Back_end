@@ -34,6 +34,10 @@ public class Product extends BaseEntity {
     @Column(nullable = false, length = 20)
     private ProductType type;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ProductSector sector;
+
     @Column(nullable = false, length = 20)
     private String finCoNo;
 
@@ -70,6 +74,9 @@ public class Product extends BaseEntity {
 
     private String joinMember;
 
+    @Column(nullable = false)
+    private boolean joinRestricted; // 공시의 가입 제한(서민전용·일부제한)
+
     private Long maxLimit;
 
     @Column(nullable = false)
@@ -84,6 +91,7 @@ public class Product extends BaseEntity {
         this.conditions = latest.conditions;
         this.joinWay = latest.joinWay;
         this.joinMember = latest.joinMember;
+        this.joinRestricted = latest.joinRestricted;
         this.maxLimit = latest.maxLimit;
         this.baseDate = latest.baseDate;
     }
