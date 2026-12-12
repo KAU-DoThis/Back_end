@@ -58,7 +58,7 @@ public final class BlockStatusJudge {
         double elapsedRate = elapsedDays * 100.0 / periodDays;
         double gap = burnRate - elapsedRate;
         return new Judgement(gapScaled <= DANGER_MARGIN * unit ? BlockStatus.CAUTION : BlockStatus.DANGER, "소진 빠름",
-                "기간의 %d%%가 지났는데 %d%%를 썼어요. 계획보다 %d%%p 빨라요."
+                "기간의 %d%%가 지났는데 %d%%를 썼어요. 계획보다 %d%%p 더 썼어요."
                         .formatted(Math.round(elapsedRate), Math.round(burnRate), Math.round(gap)));
     }
 

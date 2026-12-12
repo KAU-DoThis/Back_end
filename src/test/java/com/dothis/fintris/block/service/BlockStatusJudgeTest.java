@@ -228,9 +228,9 @@ class BlockStatusJudgeTest {
         @Test
         @DisplayName("사용형은 지난 기간과 쓴 비율을 숫자로 알려준다")
         void spending() {
-            // 10일째(33%)에 50%를 씀 → 17%p 빠름
+            // 10일째(33%)에 50%를 씀 → 17%p 더 씀
             assertThat(BlockStatusJudge.spending(1_500_000, 3_000_000L, START, END, DAY_10, 1_500_000).reason())
-                    .isEqualTo("기간의 33%가 지났는데 50%를 썼어요. 계획보다 17%p 빨라요.");
+                    .isEqualTo("기간의 33%가 지났는데 50%를 썼어요. 계획보다 17%p 더 썼어요.");
         }
 
         @Test

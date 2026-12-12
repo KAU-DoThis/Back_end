@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-// 사용형 블록의 소진 속도 (블록 상세 02 "계획보다 17% 빠름" 그래프)
+// 사용형 블록의 소진 속도 (블록 상세 02 "계획보다 17% 더 쓰는 중" 그래프)
 // 계획: 월 배분액을 기간 일수로 고르게 나눈 누적, 실제: 이 블록에 반영된 거래 금액의 누적
 final class BurnCalculator {
 
@@ -44,9 +44,12 @@ final class BurnCalculator {
             return null;
         }
         if (paceDiffRate == 0) {
-            return "계획대로";
+            return "계획한 만큼만 소비하는 중";
         }
-        return "계획보다 " + Math.abs(paceDiffRate) + "% " + (paceDiffRate > 0 ? "빠름" : "느림");
+        // 덜 쓰고 있으면 잘 아끼고 있다는 쪽으로 보여준다
+        return paceDiffRate > 0
+                ? "계획보다 " + paceDiffRate + "% 더 쓰는 중"
+                : "계획보다 " + -paceDiffRate + "% 아끼는 중";
     }
 
     // 지금까지의 하루 평균으로 남은 잔액이 바닥나는 날. 기간 안에 바닥나지 않으면 null
