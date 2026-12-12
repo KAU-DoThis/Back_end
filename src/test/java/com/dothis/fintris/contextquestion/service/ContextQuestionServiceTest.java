@@ -71,7 +71,7 @@ class ContextQuestionServiceTest {
         ContextQuestion question = ContextQuestion.builder().user(user(ownerId)).transaction(transaction)
                 .type(type).options(options).build();
         ReflectionTestUtils.setField(question, "id", QUESTION_ID);
-        when(contextQuestionRepository.findById(QUESTION_ID)).thenReturn(Optional.of(question));
+        when(contextQuestionRepository.findByIdForUpdate(QUESTION_ID)).thenReturn(Optional.of(question));
         return question;
     }
 
@@ -225,7 +225,7 @@ class ContextQuestionServiceTest {
     @Test
     @DisplayName("없는 질문이면 404")
     void answerNotFound() {
-        when(contextQuestionRepository.findById(QUESTION_ID)).thenReturn(Optional.empty());
+        when(contextQuestionRepository.findByIdForUpdate(QUESTION_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.answer(USER_ID, QUESTION_ID, "LIVING"))
                 .isInstanceOf(GeneralException.class)

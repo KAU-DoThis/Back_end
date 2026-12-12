@@ -65,7 +65,7 @@ public class ContextQuestionService {
     // 앱은 tag가 DUTCH_PAY면 더치페이 만들기로 이어 주고, 묶은 뒤 내 몫만 소비로 센다 (N-06)
     @Transactional
     public ContextAnswerResponse answer(Long userId, Long questionId, String tag) {
-        ContextQuestion question = contextQuestionRepository.findById(questionId)
+        ContextQuestion question = contextQuestionRepository.findByIdForUpdate(questionId)
                 .orElseThrow(() -> GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_NOT_FOUND));
         if (!question.isOwnedBy(userId)) {
             throw GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_FORBIDDEN);
