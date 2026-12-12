@@ -3,17 +3,24 @@ package com.dothis.fintris.auth.controller;
 import com.dothis.fintris.auth.dto.KakaoLoginRequest;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
+import com.dothis.fintris.auth.dto.PasswordChangeRequest;
 import com.dothis.fintris.auth.dto.RefreshTokenRequest;
 import com.dothis.fintris.auth.dto.SignupRequest;
 import com.dothis.fintris.auth.dto.TokenResponse;
+import com.dothis.fintris.auth.dto.WithdrawRequest;
 import com.dothis.fintris.auth.service.AuthService;
 import com.dothis.fintris.global.api.ApiResponse;
 import com.dothis.fintris.global.api.code.GeneralSuccessCode;
+import com.dothis.fintris.global.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,6 +63,27 @@ public class AuthController {
     @PostMapping("/logout")
     public ApiResponse<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request.refreshToken());
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, null);
+    }
+
+    @Operation(summary = "비밀번호 변경", description = "이메일 가입자만. 소셜 가입자는 AUTH_SOCIAL_USER_NO_PASSWORD")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    @PatchMapping("/password")
+    public ApiResponse<Void> changePassword(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody PasswordChangeRequest request) {
+        authService.changePassword(userId, request);
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, null);
+    }
+
+    @Operation(summary = "회원 탈퇴",
+            description = "이메일 가입자는 비밀번호를 보낸다. CODEF 연동 해제·토큰 전체 폐기는 바로 하고, 데이터는 30일 안에 지운다")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    @DeleteMapping("/withdraw")
+    public ApiResponse<Void> withdraw(
+            @AuthenticationPrincipal Long userId,
+            @RequestBody(required = false) WithdrawRequest request) {
+        authService.withdraw(userId, request);
         return ApiResponse.onSuccess(GeneralSuccessCode.OK, null);
     }
 }

@@ -288,7 +288,6 @@ public class TransactionSyncService {
     }
 
     // v5 규칙: 은행 거래의 가맹점·수취인은 적요(desc3)만 쓴다
-    // TODO: 수취인이 사람 이름이면 마스킹(김OO)해 저장한다 — 사람 이름 판별 기준이 정해지면 붙인다
     private String merchantOrPayee(BankTransaction transaction) {
         String value = transaction.desc3();
         if (value == null || value.isBlank()) {

@@ -242,7 +242,7 @@ CREATE TABLE transactions (
     occurred_at         DATETIME(6)   NOT NULL,
     amount              BIGINT        NOT NULL,
     direction           VARCHAR(5)    NOT NULL COMMENT 'IN / OUT',
-    merchant_or_payee   VARCHAR(255)  NULL COMMENT '카드=가맹점명(resMemberStoreName), 은행=적요(resAccountDesc3)만. 수취인은 마스킹(김OO)',
+    merchant_or_payee   VARCHAR(255)  NULL COMMENT '카드=가맹점명(resMemberStoreName), 은행=적요(resAccountDesc3)만. 받는 사람 이름도 마스킹하지 않는다',
     merchant_type       VARCHAR(100)  NULL COMMENT '[v5] 카드 가맹점 업종(resMemberStoreType). 은행·현금은 NULL. AI 재분류 때 다시 보냄',
     balance_after       BIGINT        NULL COMMENT 'AI로 보내지 않음',
     source              VARCHAR(20)   NOT NULL COMMENT 'CODEF / NOTIFICATION / MANUAL',
