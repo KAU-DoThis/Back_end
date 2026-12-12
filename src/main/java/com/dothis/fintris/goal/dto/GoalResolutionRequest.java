@@ -21,13 +21,18 @@ public record GoalResolutionRequest(
         @Positive Long newTargetAmount,
 
         @Schema(description = "MOVE에 필수, CLEANUP은 선택. CLEANUP에서 옮기고 남은 돈은 나눌 돈(남은 돈)으로 돌아간다")
-        List<@Valid Move> moveTo
+        List<@NotNull @Valid Move> moveTo,
+
+        @Schema(description = "목록·상세에서 받은 목표 블록 version. 그 뒤에 바뀌었으면(같은 요청 재전송 포함) BLOCK_VERSION_CONFLICT",
+                example = "5")
+        @NotNull Long version
 ) {
 
     @Schema(description = "옮길 블록과 금액")
     public record Move(
             @Schema(example = "1") @NotNull Long blockId,
-            @Schema(example = "100000") @NotNull @Positive Long amount
+            @Schema(example = "100000") @NotNull @Positive Long amount,
+            @Schema(description = "받는 블록의 version. 보내면 바뀌었는지 확인한다", example = "3") Long version
     ) {
     }
 }

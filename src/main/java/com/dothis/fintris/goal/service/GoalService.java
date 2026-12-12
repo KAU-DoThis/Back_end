@@ -109,6 +109,8 @@ public class GoalService {
         if (block.getType() != BlockType.GOAL) {
             throw GeneralException.of(GoalErrorCode.GOAL_NOT_GOAL_BLOCK);
         }
+        // 화면에서 본 뒤에 바뀌었으면 처리하지 않는다. 같은 요청을 다시 보내도 두 번 옮겨지지 않는다
+        checkVersion(block, request.version());
         boolean achieved = block.getTargetAmount() != null && block.getBalance() >= block.getTargetAmount();
         boolean expired = !achieved && block.getDueDate() != null && block.getDueDate().isBefore(today);
         BlockRule rule = block.getRule() != null ? block.getRule() : BlockRule.empty();
@@ -215,13 +217,23 @@ public class GoalService {
     // 목표 블록에서 다른 내 블록으로 옮긴다. 같은 블록에 여러 번 보내면 합쳐서 한 번에 옮긴다
     private List<Block> moveOut(Long userId, Block from, List<GoalResolutionRequest.Move> moves) {
         Map<Long, Long> amounts = new LinkedHashMap<>();
-        for (GoalResolutionRequest.Move move : moves) {
-            if (move.blockId().equals(from.getId())) {
-                throw GeneralException.of(TransferErrorCode.TRANSFER_SAME_BLOCK);
+        Map<Long, Long> versions = new LinkedHashMap<>();
+        long total = 0;
+        // 금액 합이 long 범위를 넘으면 잔액 검사를 우회할 수 있어서, 잔액을 바꾸기 전에 요청 오류로 막는다
+        try {
+            for (GoalResolutionRequest.Move move : moves) {
+                if (move.blockId().equals(from.getId())) {
+                    throw GeneralException.of(TransferErrorCode.TRANSFER_SAME_BLOCK);
+                }
+                amounts.merge(move.blockId(), move.amount(), Math::addExact);
+                total = Math.addExact(total, move.amount());
+                if (move.version() != null) {
+                    versions.put(move.blockId(), move.version());
+                }
             }
-            amounts.merge(move.blockId(), move.amount(), Math::addExact);
+        } catch (ArithmeticException e) {
+            throw GeneralException.of(GoalErrorCode.GOAL_INVALID_RESOLUTION);
         }
-        long total = amounts.values().stream().mapToLong(Long::longValue).sum();
         if (total > from.getBalance()) {
             throw GeneralException.of(BlockErrorCode.BLOCK_INSUFFICIENT_AMOUNT);
         }
@@ -229,6 +241,9 @@ public class GoalService {
         List<Block> targets = new ArrayList<>();
         amounts.forEach((targetId, amount) -> {
             Block to = findOwnedBlock(userId, targetId);
+            if (versions.containsKey(targetId)) {
+                checkVersion(to, versions.get(targetId));
+            }
             from.withdraw(amount);
             to.deposit(amount);
             blockTransferRepository.save(BlockTransfer.builder()
@@ -240,6 +255,12 @@ public class GoalService {
             targets.add(to);
         });
         return targets;
+    }
+
+    private void checkVersion(Block block, Long expected) {
+        if (!java.util.Objects.equals(expected, block.getVersion())) {
+            throw GeneralException.of(BlockErrorCode.BLOCK_VERSION_CONFLICT);
+        }
     }
 
     // 없으면 404, 남의 블록이면 403

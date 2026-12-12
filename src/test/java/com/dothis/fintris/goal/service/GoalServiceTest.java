@@ -95,7 +95,7 @@ class GoalServiceTest {
     }
 
     private GoalResolutionRequest request(GoalAction action) {
-        return new GoalResolutionRequest(action, null, null, null);
+        return new GoalResolutionRequest(action, null, null, null, null);
     }
 
     private void assertError(Runnable call, Object code) {
@@ -141,14 +141,14 @@ class GoalServiceTest {
     void raiseTarget() {
         Block travel = goal(4L, 800_000, 800_000, TODAY.plusMonths(2));
 
-        service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.RAISE_TARGET, null, 1_100_000L, null));
+        service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.RAISE_TARGET, null, 1_100_000L, null, null));
 
         assertThat(travel.getTargetAmount()).isEqualTo(1_100_000);
         // 남은 300,000원 ÷ 남은 3개월(이번 달 포함)
         assertThat(travel.getRule().monthlyTarget()).isEqualTo(100_000);
         goal(5L, 800_000, 800_000, TODAY.plusMonths(2));
         assertError(() -> service.resolve(USER_ID, 5L,
-                new GoalResolutionRequest(GoalAction.RAISE_TARGET, null, 800_000L, null)),
+                new GoalResolutionRequest(GoalAction.RAISE_TARGET, null, 800_000L, null, null)),
                 GoalErrorCode.GOAL_INVALID_RESOLUTION);
     }
 
@@ -159,7 +159,7 @@ class GoalServiceTest {
         Block living = spending(1L, 50_000);
 
         GoalResolutionResponse response = service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.MOVE,
-                null, null, List.of(new GoalResolutionRequest.Move(1L, 300_000L))));
+                null, null, List.of(new GoalResolutionRequest.Move(1L, 300_000L, null)), null));
 
         assertThat(travel.getBalance()).isEqualTo(500_000);
         assertThat(living.getBalance()).isEqualTo(350_000);
@@ -170,7 +170,35 @@ class GoalServiceTest {
 
         // 이제 달성 상태가 아니므로 다시 옮기면 막는다
         assertError(() -> service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.MOVE, null, null,
-                List.of(new GoalResolutionRequest.Move(1L, 10_000L)))), GoalErrorCode.GOAL_ACTION_NOT_ALLOWED);
+                List.of(new GoalResolutionRequest.Move(1L, 10_000L, null)), null)), GoalErrorCode.GOAL_ACTION_NOT_ALLOWED);
+    }
+
+    @Test
+    @DisplayName("화면에서 본 버전과 다르면(같은 요청 재전송 포함) 처리하지 않는다")
+    void versionConflict() {
+        Block travel = goal(4L, 800_000, 800_000, TODAY.plusDays(10));
+        ReflectionTestUtils.setField(travel, "version", 6L);
+
+        assertError(() -> service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.KEEP, null, null, null, 5L)),
+                BlockErrorCode.BLOCK_VERSION_CONFLICT);
+        service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.KEEP, null, null, null, 6L));
+        assertThat(travel.getRule().monthlyTarget()).isZero();
+    }
+
+    @Test
+    @DisplayName("옮길 금액 합이 long 범위를 넘으면 잔액을 바꾸기 전에 요청 오류로 막는다")
+    void moveOverflow() {
+        Block travel = goal(4L, 800_000, 800_000, TODAY.minusDays(1));
+        ReflectionTestUtils.setField(travel, "balance", 800_000L);
+        ReflectionTestUtils.setField(travel, "targetAmount", 1_000_000L);
+        spending(1L, 0);
+        spending(2L, 0);
+
+        assertError(() -> service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.CLEANUP, null, null,
+                        List.of(new GoalResolutionRequest.Move(1L, Long.MAX_VALUE, null),
+                                new GoalResolutionRequest.Move(2L, Long.MAX_VALUE, null)), null)),
+                GoalErrorCode.GOAL_INVALID_RESOLUTION);
+        assertThat(travel.getBalance()).isEqualTo(800_000);
     }
 
     @Test
@@ -180,7 +208,7 @@ class GoalServiceTest {
         spending(1L, 0);
 
         assertError(() -> service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.MOVE, null, null,
-                List.of(new GoalResolutionRequest.Move(1L, 500_000L), new GoalResolutionRequest.Move(1L, 400_000L)))),
+                List.of(new GoalResolutionRequest.Move(1L, 500_000L, null), new GoalResolutionRequest.Move(1L, 400_000L, null)), null)),
                 BlockErrorCode.BLOCK_INSUFFICIENT_AMOUNT);
         assertThat(travel.getBalance()).isEqualTo(800_000);
     }
@@ -191,7 +219,7 @@ class GoalServiceTest {
         Block travel = goal(4L, 200_000, 800_000, TODAY.minusDays(1));
         LocalDate newDue = TODAY.plusMonths(2);
 
-        service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.EXTEND, newDue, null, null));
+        service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.EXTEND, newDue, null, null, null));
 
         assertThat(travel.getDueDate()).isEqualTo(newDue);
         assertThat(travel.getRule().monthlyTarget()).isEqualTo(200_000); // 600,000 ÷ 3
@@ -200,7 +228,7 @@ class GoalServiceTest {
         assertError(() -> service.resolve(USER_ID, 5L, request(GoalAction.EXTEND)),
                 GoalErrorCode.GOAL_INVALID_RESOLUTION);
         assertError(() -> service.resolve(USER_ID, 5L,
-                new GoalResolutionRequest(GoalAction.EXTEND, TODAY.minusDays(3), null, null)),
+                new GoalResolutionRequest(GoalAction.EXTEND, TODAY.minusDays(3), null, null, null)),
                 BlockErrorCode.BLOCK_INVALID_DUE_DATE);
         assertThat(other.getDueDate()).isEqualTo(TODAY.minusDays(1));
     }
@@ -230,7 +258,7 @@ class GoalServiceTest {
         });
 
         GoalResolutionResponse response = service.resolve(USER_ID, 4L, new GoalResolutionRequest(GoalAction.CLEANUP,
-                null, null, List.of(new GoalResolutionRequest.Move(1L, 100_000L))));
+                null, null, List.of(new GoalResolutionRequest.Move(1L, 100_000L, null)), null));
 
         assertThat(living.getBalance()).isEqualTo(100_000);
         assertThat(response.block()).isNull();
