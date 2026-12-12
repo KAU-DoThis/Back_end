@@ -167,7 +167,7 @@ public class LinkedAccountService {
         linkedAccountRepository.saveAll(sameInstitution);
     }
 
-    // 탈퇴 때 모든 연동을 끊는다. CODEF 해제에 실패해도 탈퇴는 막지 않고 기관 코드만 로그로 남긴다
+    // 탈퇴·CODEF 동의 철회 때 모든 연동을 끊는다. CODEF 해제에 실패해도 막지 않고 기관 코드만 로그로 남긴다
     public void unlinkAll(Long userId) {
         List<LinkedAccount> accounts = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId);
         accounts.stream()
@@ -178,10 +178,10 @@ public class LinkedAccountService {
                         CodefAccountResult result = codefAccountClient.unregister(
                                 account.getConnectedId(), account.getInstitutionCode(), account.getType());
                         if (!result.isSuccess()) {
-                            log.warn("탈퇴 CODEF 해제 실패: institution={}, code={}", account.getInstitutionCode(), result.failureCode());
+                            log.warn("전체 연동 해제 중 CODEF 해제 실패: institution={}, code={}", account.getInstitutionCode(), result.failureCode());
                         }
                     } catch (RuntimeException e) {
-                        log.warn("탈퇴 CODEF 해제 중 예외: institution={}", account.getInstitutionCode());
+                        log.warn("전체 연동 해제 중 CODEF 예외: institution={}", account.getInstitutionCode());
                     }
                 });
 
