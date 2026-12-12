@@ -14,6 +14,7 @@ import com.dothis.fintris.contextquestion.entity.QuestionType;
 import com.dothis.fintris.contextquestion.entity.RuleMatch;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.contextquestion.repository.ContextRuleRepository;
+import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.dto.TransactionResponse;
 import com.dothis.fintris.transaction.entity.Transaction;
@@ -43,6 +44,7 @@ public class ContextQuestionService {
     private final ContextRuleRepository contextRuleRepository;
     private final CategoryRepository categoryRepository;
     private final BlockReflector blockReflector;
+    private final DutchPayTransactionRepository dutchPayTransactionRepository;
 
     // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 준다
     public List<ContextQuestionResponse> getQuestions(Long userId, QuestionStatus status) {
@@ -86,7 +88,7 @@ public class ContextQuestionService {
         } else if (DUTCH_PAY.equals(tag)) {
             question.answer(tag, LocalDateTime.now(KST));
             return new ContextAnswerResponse(question.getId(), tag, ContextQuestionText.DUTCH_PAY_NEXT,
-                    TransactionResponse.from(transaction), null);
+                    toResponse(transaction), null);
         } else {
             // 선택지는 AI가 준 카테고리 코드라 없으면 시드와 AI 사전이 어긋난 것이다
             Category category = categoryRepository.findByCode(tag)
@@ -99,8 +101,14 @@ public class ContextQuestionService {
             answerLabel = category.getName();
         }
         question.answer(tag, LocalDateTime.now(KST));
-        return new ContextAnswerResponse(question.getId(), tag, resultText, TransactionResponse.from(transaction),
+        return new ContextAnswerResponse(question.getId(), tag, resultText, toResponse(transaction),
                 suggestRule(userId, question, answerLabel));
+    }
+
+    // 거래 목록·블록 상세처럼 더치페이에 묶인 거래면 그 표시를 같이 준다
+    private TransactionResponse toResponse(Transaction transaction) {
+        return TransactionResponse.from(transaction,
+                dutchPayTransactionRepository.findByTransaction_Id(transaction.getId()).orElse(null));
     }
 
     // 같은 가맹점·시간대(개인 송금은 받는 사람)에 같은 답이 2번째면 규칙 저장을 권한다. 이미 규칙이 있으면 묻지 않는다

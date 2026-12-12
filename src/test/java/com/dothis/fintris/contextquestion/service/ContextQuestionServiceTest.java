@@ -12,6 +12,9 @@ import com.dothis.fintris.contextquestion.entity.ContextRule;
 import com.dothis.fintris.contextquestion.entity.RuleMatch;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.contextquestion.repository.ContextRuleRepository;
+import com.dothis.fintris.dutchpay.entity.DutchPay;
+import com.dothis.fintris.dutchpay.entity.DutchPayTransaction;
+import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.entity.ClassifiedBy;
 import com.dothis.fintris.transaction.entity.Transaction;
@@ -50,6 +53,7 @@ class ContextQuestionServiceTest {
     @Mock ContextRuleRepository contextRuleRepository;
     @Mock CategoryRepository categoryRepository;
     @Mock BlockReflector blockReflector;
+    @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @InjectMocks ContextQuestionService service;
 
     private User user(Long id) {
@@ -191,6 +195,22 @@ class ContextQuestionServiceTest {
         assertThat(response.resultText()).isEqualTo(ContextQuestionText.DUTCH_PAY_NEXT);
         assertThat(response.suggestRule()).isNull();
         verify(blockReflector, never()).reconcile(any(), any());
+    }
+
+    @Test
+    @DisplayName("더치페이에 묶인 거래면 답변 응답의 거래에도 더치페이 표시를 준다")
+    void answerShowsDutchPayLink() {
+        Transaction transaction = transaction(TransactionStatus.CONFIRMED);
+        given(USER_ID, QuestionType.LATE_NIGHT_FOOD, List.of("야근", "약속", "그냥"), transaction);
+        DutchPay dutchPay = DutchPay.builder().user(user(USER_ID)).build();
+        ReflectionTestUtils.setField(dutchPay, "id", 7L);
+        when(dutchPayTransactionRepository.findByTransaction_Id(120L)).thenReturn(Optional.of(
+                DutchPayTransaction.builder().dutchPay(dutchPay).transaction(transaction).myShare(15_000L).build()));
+
+        ContextAnswerResponse response = service.answer(USER_ID, QUESTION_ID, "야근");
+
+        assertThat(response.transaction().dutchPay().dutchPayId()).isEqualTo(7L);
+        assertThat(response.transaction().dutchPay().myShare()).isEqualTo(15_000L);
     }
 
     @Test
