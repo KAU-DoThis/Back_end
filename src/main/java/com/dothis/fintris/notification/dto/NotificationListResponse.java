@@ -33,7 +33,7 @@ public record NotificationListResponse(
             @Schema(example = "생활비가 평소보다 17% 빨리 줄고 있어요") String title,
             @Schema(example = "최근 7일 하루 평균 68,000원. 이 속도면 28일쯤 바닥나요") String body,
             @Schema(description = "경고 알림만", example = "확인 필요") String badge,
-            @Schema(description = "눌렀을 때 열 대상 ID. CONTEXT_QUESTION이면 questionId, 없으면 null", example = "56") Long refId,
+            @Schema(description = "눌렀을 때 열 대상 ID. CONTEXT_QUESTION이면 questionId, SAVING_CONFIRMED이면 waitingFundId, 없으면 null", example = "56") Long refId,
             boolean read,
             @Schema(example = "2026-10-14T09:00:00") LocalDateTime createdAt
     ) {
