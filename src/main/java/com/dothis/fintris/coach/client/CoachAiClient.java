@@ -16,6 +16,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 
 // 초불이 대화 (AI 서버 내부 API, FE 비공개). 실패하면 비워서 돌려주고 호출한 쪽이 고정 문장으로 답한다
 // AI 서버는 채팅을 Job으로 받는다: POST → 202 접수증 → statusUrl을 폴링 → completed면 result에 text·transfer
@@ -29,35 +30,54 @@ public class CoachAiClient {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     // 접수·조회 한 번은 금방 끝난다. 전체 대기는 아래 MAX_WAIT로 제한한다
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
-    // 사용자가 답을 기다리는 최대 시간. 이전 동기 호출의 40초와 맞춘다
+    // 접수 요청부터 실제로 흐른 시간 기준으로, 이 시간이 지나면 새 조회를 시작하지 않는다. 이전 동기 호출의 40초와 맞춘다
+    // 마지막 조회가 늦어지면 READ_TIMEOUT만큼 더 걸릴 수 있어 최악은 약 53초다 (앱 채팅 타임아웃 60초 안)
     static final Duration MAX_WAIT = Duration.ofSeconds(40);
     private static final int MIN_POLL_SECONDS = 1;
     private static final int MAX_POLL_SECONDS = 5;
 
-    // 테스트에서 실제로 기다리지 않도록 뺀다
-    interface Sleeper {
+    // 테스트에서 실제로 기다리지 않고 시간을 흘려볼 수 있도록 뺀다
+    interface Ticker {
+        long nanoTime();
+
         void sleep(Duration duration) throws InterruptedException;
     }
 
+    private static final Ticker SYSTEM_TICKER = new Ticker() {
+        @Override
+        public long nanoTime() {
+            return System.nanoTime();
+        }
+
+        @Override
+        public void sleep(Duration duration) throws InterruptedException {
+            Thread.sleep(duration);
+        }
+    };
+
     private final AiProperties aiProperties;
     private final RestClient restClient;
-    private final Sleeper sleeper;
+    private final Ticker ticker;
+    // 포기한 Job 취소는 사용자 응답을 늦추지 않도록 따로 보낸다
+    private final Executor cancelExecutor;
 
     @Autowired
     public CoachAiClient(AiProperties aiProperties, RestClient.Builder restClientBuilder) {
         this(aiProperties, restClientBuilder.clone()
                 .requestFactory(ClientHttpRequestFactoryBuilder.detect()
                         .build(HttpClientSettings.defaults().withTimeouts(CONNECT_TIMEOUT, READ_TIMEOUT)))
-                .build(), duration -> Thread.sleep(duration));
+                .build(), SYSTEM_TICKER, task -> Thread.ofVirtual().name("coach-ai-cancel").start(task));
     }
 
-    CoachAiClient(AiProperties aiProperties, RestClient restClient, Sleeper sleeper) {
+    CoachAiClient(AiProperties aiProperties, RestClient restClient, Ticker ticker, Executor cancelExecutor) {
         this.aiProperties = aiProperties;
         this.restClient = restClient;
-        this.sleeper = sleeper;
+        this.ticker = ticker;
+        this.cancelExecutor = cancelExecutor;
     }
 
     public Optional<CoachAiResponse> chat(CoachAiRequest request) {
+        long deadline = ticker.nanoTime() + MAX_WAIT.toNanos();
         try {
             CoachAiJob.Accepted accepted = restClient.post()
                     .uri(URI.create(baseUrl() + CHAT_PATH))
@@ -70,7 +90,7 @@ public class CoachAiClient {
                 log.warn("초불이 AI 접수 응답이 올바르지 않습니다. userId={}", request.userId());
                 return Optional.empty();
             }
-            return poll(request.userId(), accepted);
+            return poll(request.userId(), accepted, deadline);
         } catch (RestClientException e) {
             log.warn("초불이 AI 호출 실패. userId={}, cause={}", request.userId(), cause(e));
             return Optional.empty();
@@ -80,17 +100,17 @@ public class CoachAiClient {
         }
     }
 
-    private Optional<CoachAiResponse> poll(Long userId, CoachAiJob.Accepted accepted) throws InterruptedException {
+    // 접수·조회 요청에 걸린 시간도 함께 세도록 대기 시간 합이 아니라 실제로 흐른 시간으로 끊는다
+    private Optional<CoachAiResponse> poll(Long userId, CoachAiJob.Accepted accepted, long deadline)
+            throws InterruptedException {
         Duration interval = pollInterval(accepted.pollAfterSeconds());
-        Duration waited = Duration.ZERO;
         while (true) {
-            if (waited.plus(interval).compareTo(MAX_WAIT) > 0) {
+            if (deadline - ticker.nanoTime() < interval.toNanos()) {
                 log.warn("초불이 AI 응답 시간 초과. userId={}, jobId={}", userId, accepted.jobId());
-                cancel(accepted);
+                cancelExecutor.execute(() -> cancel(accepted));
                 return Optional.empty();
             }
-            sleeper.sleep(interval);
-            waited = waited.plus(interval);
+            ticker.sleep(interval);
 
             CoachAiJob.Snapshot snapshot = restClient.get()
                     .uri(URI.create(baseUrl() + accepted.statusUrl()))

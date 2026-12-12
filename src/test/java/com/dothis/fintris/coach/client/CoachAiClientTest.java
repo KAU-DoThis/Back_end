@@ -33,6 +33,21 @@ class CoachAiClientTest {
     private MockRestServiceServer server;
     private CoachAiClient client;
     private final List<Duration> sleeps = new ArrayList<>();
+    private long now;
+
+    // 기다린 만큼 시간이 흐르는 가짜 시계. 요청이 오래 걸리는 경우는 now를 직접 늘린다
+    private final CoachAiClient.Ticker ticker = new CoachAiClient.Ticker() {
+        @Override
+        public long nanoTime() {
+            return now;
+        }
+
+        @Override
+        public void sleep(Duration duration) {
+            sleeps.add(duration);
+            now += duration.toNanos();
+        }
+    };
 
     @BeforeEach
     void setUp() {
@@ -41,7 +56,7 @@ class CoachAiClientTest {
         properties.setInternalToken("token");
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new CoachAiClient(properties, builder.build(), sleeps::add);
+        client = new CoachAiClient(properties, builder.build(), ticker, Runnable::run);
     }
 
     private void expectAccepted(String body) {
@@ -119,6 +134,25 @@ class CoachAiClientTest {
 
         assertThat(client.chat(REQUEST)).isEmpty();
         assertThat(sleeps).hasSize(polls);
+        server.verify();
+    }
+
+    @Test
+    void 조회_요청에_걸린_시간도_기다린_시간에_넣는다() {
+        expectAccepted();
+        // 조회 한 번에 9초씩 걸리면 대기 1초와 합쳐 10초마다 한 번 → 40초 안에 4번만 조회한다
+        server.expect(times(4), requestTo(BASE + STATUS_PATH))
+                .andRespond(request -> {
+                    now += Duration.ofSeconds(9).toNanos();
+                    return withSuccess("""
+                            {"jobId":"job-1","status":"running"}""", MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        server.expect(requestTo(BASE + "/internal/ai/jobs/job-1/cancel?userId=123&sessionId=room-1"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess());
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        assertThat(sleeps).hasSize(4);
         server.verify();
     }
 
