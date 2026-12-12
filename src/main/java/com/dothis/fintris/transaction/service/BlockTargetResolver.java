@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 @Component
 public class BlockTargetResolver {
 
-    static final int DEFAULT_DAY_WINDOW = 3;
+    public static final int DEFAULT_DAY_WINDOW = 3; // 월간 리포트 납부 판정도 같은 값을 쓴다
 
     // blocks: 사용자의 삭제되지 않은 블록(표시 순서대로), categoryBlock: 거래 카테고리에 연결된 블록(없으면 null)
     public Optional<Block> resolve(Transaction transaction, List<Block> blocks, Block categoryBlock) {
