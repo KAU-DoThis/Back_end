@@ -132,6 +132,26 @@ class SavingGoalServiceTest {
     }
 
     @Test
+    @DisplayName("생성: 횟수는 줄어도 지난달 내 몫이 0원이라 아낄 돈이 없으면 막는다")
+    void countGoalWithZeroBase() {
+        LocalDateTime baseFrom = SavingGoalCalculator.baseFrom(TODAY).atStartOfDay();
+        when(transactionRepository.sumSpentByCategory(eq(USER_ID), eq(baseFrom), any()))
+                .thenReturn(List.of(new CategorySpent(4L, "TRANSPORT", "택시", 1L, 0L)));
+
+        assertError(() -> service.create(USER_ID, countRequest(0)), SavingGoalErrorCode.SAVING_GOAL_NO_EXPECTED_SAVING);
+    }
+
+    @Test
+    @DisplayName("횟수를 기록하기 전에 확정한 목표는 결제 횟수를 0이 아니라 null로 보여 준다")
+    void legacyConfirmedCountIsNull() {
+        SavingGoal goal = saved(9L, SavingGoalStatus.ACTIVE);
+        goal.confirm(60_000, 5, 24_000, null, LocalDateTime.now());
+        ReflectionTestUtils.setField(goal, "actualCount", null);
+
+        assertThat(service.getGoal(USER_ID, 9L).spentCount()).isNull();
+    }
+
+    @Test
     @DisplayName("생성: 목표가 지난달 이상이면(금액·횟수 모두) 예상 절약액 없음으로 막는다")
     void noExpectedSaving() {
         spentLastMonth();

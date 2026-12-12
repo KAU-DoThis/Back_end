@@ -84,6 +84,10 @@ public class SavingGoalService {
         long targetAmount = byCount
                 ? SavingGoalCalculator.targetAmountFor(base.amount(), base.count(), request.targetCount())
                 : request.targetAmount();
+        // 횟수가 줄어도 금액으로 아낄 게 없으면 막는다 (예: 지난달 결제를 더치페이로 다 돌려받아 내 몫이 0원)
+        if (targetAmount >= base.amount()) {
+            throw GeneralException.of(SavingGoalErrorCode.SAVING_GOAL_NO_EXPECTED_SAVING);
+        }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
