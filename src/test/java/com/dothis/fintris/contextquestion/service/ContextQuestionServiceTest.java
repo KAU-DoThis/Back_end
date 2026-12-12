@@ -39,6 +39,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -211,6 +213,31 @@ class ContextQuestionServiceTest {
 
         assertThat(response.transaction().dutchPay().dutchPayId()).isEqualTo(7L);
         assertThat(response.transaction().dutchPay().myShare()).isEqualTo(15_000L);
+    }
+
+    @Test
+    @DisplayName("답하지 않은 질문 목록은 만든 지 7일 안 된 것만 찾는다")
+    void pendingListWithinSevenDays() {
+        LocalDateTime before = LocalDateTime.now().minusDays(7);
+
+        assertThat(service.getQuestions(USER_ID, QuestionStatus.PENDING)).isEmpty();
+
+        verify(contextQuestionRepository).findAllByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
+                eq(USER_ID), eq(QuestionStatus.OPEN), argThat(since -> !since.isBefore(before)));
+    }
+
+    @Test
+    @DisplayName("만든 지 7일이 지난 질문에 답하면 409, 7일 안이면 답할 수 있다")
+    void answerExpired() {
+        Transaction transaction = transaction(TransactionStatus.CONFIRMED);
+        ContextQuestion question = given(USER_ID, QuestionType.LATE_NIGHT_FOOD, List.of("야근", "약속", "그냥"), transaction);
+        ReflectionTestUtils.setField(question, "createdAt", LocalDateTime.now().minusDays(8));
+
+        assertThat(errorOf(() -> service.answer(USER_ID, QUESTION_ID, "야근")))
+                .isEqualTo(ContextQuestionErrorCode.CONTEXT_QUESTION_CLOSED);
+
+        ReflectionTestUtils.setField(question, "createdAt", LocalDateTime.now().minusDays(6));
+        assertThat(service.answer(USER_ID, QUESTION_ID, "야근").tag()).isEqualTo("야근");
     }
 
     @Test

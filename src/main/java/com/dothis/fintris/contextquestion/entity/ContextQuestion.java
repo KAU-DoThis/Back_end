@@ -34,6 +34,9 @@ import java.util.List;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ContextQuestion extends BaseEntity {
 
+    // 7일 동안 답하지 않으면 닫는다. 자동 분류값은 그대로 둔다 (기능명세서 F-15)
+    public static final int ANSWER_DAYS = 7;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "context_question_id")
@@ -74,6 +77,15 @@ public class ContextQuestion extends BaseEntity {
 
     public boolean isOpen() {
         return status == QuestionStatus.PENDING || status == QuestionStatus.SENT;
+    }
+
+    // 만든 시각(created_at)을 서버 기본 시간대로 저장하므로 now도 같은 기준으로 넘긴다
+    public static LocalDateTime answerableSince(LocalDateTime now) {
+        return now.minusDays(ANSWER_DAYS);
+    }
+
+    public boolean isAnswerableAt(LocalDateTime now) {
+        return isOpen() && (getCreatedAt() == null || getCreatedAt().isAfter(answerableSince(now)));
     }
 
     public void answer(String tag, LocalDateTime now) {

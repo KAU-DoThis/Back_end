@@ -5,6 +5,7 @@ import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.repository.CategoryRepository;
+import com.dothis.fintris.contextquestion.entity.ContextQuestion;
 import com.dothis.fintris.contextquestion.entity.QuestionStatus;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.contextquestion.service.ContextQuestionText;
@@ -143,7 +144,8 @@ public class TransactionService {
 
     private PendingQuestion pendingQuestion(Long userId, LocalDate today) {
         return contextQuestionRepository
-                .findFirstByUser_IdAndStatusInOrderByTransaction_OccurredAtDesc(userId, QuestionStatus.OPEN)
+                .findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(userId,
+                        QuestionStatus.OPEN, ContextQuestion.answerableSince(LocalDateTime.now()))
                 .map(question -> new PendingQuestion(question.getId(),
                         ContextQuestionText.text(question.getType(), question.getTransaction(), today),
                         ContextQuestionText.PENDING_SUB_TEXT))

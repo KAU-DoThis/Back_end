@@ -46,11 +46,13 @@ public class ContextQuestionService {
     private final BlockReflector blockReflector;
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
 
-    // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 준다
+    // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 주고, 7일이 지나 답할 수 없는 질문은 뺀다
     public List<ContextQuestionResponse> getQuestions(Long userId, QuestionStatus status) {
-        List<QuestionStatus> statuses = status == QuestionStatus.PENDING ? QuestionStatus.OPEN : List.of(status);
-        List<ContextQuestion> questions = contextQuestionRepository
-                .findAllByUser_IdAndStatusInOrderByTransaction_OccurredAtDesc(userId, statuses);
+        List<ContextQuestion> questions = status == QuestionStatus.PENDING
+                ? contextQuestionRepository.findAllByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
+                        userId, QuestionStatus.OPEN, ContextQuestion.answerableSince(LocalDateTime.now()))
+                : contextQuestionRepository.findAllByUser_IdAndStatusInOrderByTransaction_OccurredAtDesc(
+                        userId, List.of(status));
         if (questions.isEmpty()) {
             return List.of();
         }
@@ -72,7 +74,7 @@ public class ContextQuestionService {
         if (!question.isOwnedBy(userId)) {
             throw GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_FORBIDDEN);
         }
-        if (!question.isOpen()) {
+        if (!question.isAnswerableAt(LocalDateTime.now())) {
             throw GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_CLOSED);
         }
         if (!question.getOptions().contains(tag)) {

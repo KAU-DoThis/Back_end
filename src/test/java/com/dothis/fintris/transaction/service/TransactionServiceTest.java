@@ -240,8 +240,8 @@ class TransactionServiceTest {
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
         when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 20), false));
-        when(contextQuestionRepository.findFirstByUser_IdAndStatusInOrderByTransaction_OccurredAtDesc(
-                USER_ID, QuestionStatus.OPEN)).thenReturn(Optional.of(question));
+        when(contextQuestionRepository.findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
+                eq(USER_ID), eq(QuestionStatus.OPEN), any())).thenReturn(Optional.of(question));
 
         TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
                 TransactionListFilter.ALL, 0, 20);
