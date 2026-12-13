@@ -10,6 +10,7 @@ import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.waitingfund.entity.WaitingFund;
 import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
 import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
+import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +39,7 @@ public class DutchPayRecalculator {
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
     private final DutchPayShareCalculator shareCalculator;
     private final WaitingFundRepository waitingFundRepository;
+    private final WaitingFundLedger waitingFundLedger;
 
     // 묶인 거래면 그 더치페이 전체를 다시 계산한다
     public void recalculateFor(Transaction transaction) {
@@ -85,6 +87,12 @@ public class DutchPayRecalculator {
         apply(deltas);
         // 블록에 반영되지 않은 결제 몫도 나눌 돈으로 간다
         applyBuffer(dutchPay, receivedTotal - returnedToBlocks, payments);
+        // 받은 돈은 이제 더치페이가 나누므로, 입금으로 모아 둔 추가 입금 나눌 돈에서 뺀다 (두 번 세지 않게)
+        received(links).forEach(waitingFundLedger::reconcileIncome);
+    }
+
+    private static List<Transaction> received(List<DutchPayTransaction> links) {
+        return links.stream().filter(link -> !isPayment(link)).map(DutchPayTransaction::getTransaction).toList();
     }
 
     // 사용자가 정한 내 몫은 0 ~ 결제 합 안으로 맞춘다 (결제가 취소돼 줄어들 수 있다)
@@ -103,6 +111,9 @@ public class DutchPayRecalculator {
         applyBuffer(dutchPay, 0, List.of());
         dutchPayTransactionRepository.deleteAll(links);
         dutchPayRepository.delete(dutchPay);
+        // 묶음에서 풀린 받은 돈은 다시 추가 입금 나눌 돈으로 모은다
+        dutchPayTransactionRepository.flush();
+        received(links).forEach(waitingFundLedger::reconcileIncome);
     }
 
     // 전에 넣은 금액과의 차이만 더하고 뺀다. 이미 블록으로 나눈 돈은 되돌릴 수 없어 0에서 멈춘다
@@ -139,6 +150,8 @@ public class DutchPayRecalculator {
         links.forEach(link -> undo(link, deltas));
         apply(deltas);
         dutchPayTransactionRepository.deleteAll(links);
+        dutchPayTransactionRepository.flush();
+        received(links).forEach(waitingFundLedger::reconcileIncome);
     }
 
     // 거래를 지우기 전에 부른다. 남은 결제가 없으면 더치페이를 해제하고, 있으면 남은 거래로 다시 계산한다
