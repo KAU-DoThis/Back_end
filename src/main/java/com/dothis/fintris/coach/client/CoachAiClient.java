@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.Duration;
@@ -27,6 +28,7 @@ public class CoachAiClient {
 
     // AI 레포 app/api/v1/coach_chat.py 기준
     static final String CHAT_PATH = "/internal/ai/coach/chat";
+    static final String JOB_PATH = "/internal/ai/jobs/{jobId}";
     static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     // 접수·조회 한 번은 금방 끝난다. 전체 대기는 아래 MAX_WAIT로 제한한다
@@ -36,6 +38,28 @@ public class CoachAiClient {
     static final Duration MAX_WAIT = Duration.ofSeconds(40);
     private static final int MIN_POLL_SECONDS = 1;
     private static final int MAX_POLL_SECONDS = 5;
+
+    public enum Phase {
+        RUNNING, // 계속 조회
+        DONE,    // reply에 답
+        FAILED   // 고정 문장으로 답
+    }
+
+    // 조회 한 번의 결과. 진행 중이면 AI가 준 안내 문구와 플랜 단계를 같이 담는다
+    public record Progress(Phase phase, String message, CoachAiJob.Plan plan, CoachAiResponse reply) {
+
+        static Progress running(CoachAiJob.Snapshot snapshot) {
+            return new Progress(Phase.RUNNING, snapshot.message(), snapshot.plan(), null);
+        }
+
+        static Progress done(CoachAiResponse reply) {
+            return new Progress(Phase.DONE, null, null, reply);
+        }
+
+        static Progress failed() {
+            return new Progress(Phase.FAILED, null, null, null);
+        }
+    }
 
     // 테스트에서 실제로 기다리지 않고 시간을 흘려볼 수 있도록 뺀다
     interface Ticker {
@@ -80,8 +104,23 @@ public class CoachAiClient {
         this.cancelExecutor = cancelExecutor;
     }
 
+    // 접수 응답을 서버 안에서 기다렸다가 답 하나로 돌려준다 (POST /coach/room/messages)
     public Optional<CoachAiResponse> chat(CoachAiRequest request) {
         long deadline = ticker.nanoTime() + MAX_WAIT.toNanos();
+        Optional<CoachAiJob.Accepted> accepted = submit(request);
+        if (accepted.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return poll(request.userId(), accepted.get(), deadline);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+    }
+
+    // 접수만 하고 바로 돌려준다. 진행 상태는 check로 조회한다
+    public Optional<CoachAiJob.Accepted> submit(CoachAiRequest request) {
         try {
             CoachAiJob.Accepted accepted = restClient.post()
                     .uri(URI.create(baseUrl() + CHAT_PATH))
@@ -94,14 +133,25 @@ public class CoachAiClient {
                 log.warn("초불이 AI 접수 응답이 올바르지 않습니다. userId={}", request.userId());
                 return Optional.empty();
             }
-            return poll(request.userId(), accepted, deadline);
+            return Optional.of(accepted);
         } catch (RestClientException e) {
             log.warn("초불이 AI 호출 실패. userId={}, cause={}", request.userId(), cause(e));
             return Optional.empty();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return Optional.empty();
         }
+    }
+
+    // 앱이 조회할 때마다 한 번만 묻는다. 상태 URL은 인증한 사용자로 직접 만들어 다른 사람의 Job은 AI가 404로 막는다
+    public Progress check(Long userId, String sessionId, String jobId, Long messageSeq) {
+        URI statusUri = UriComponentsBuilder.fromUriString(baseUrl())
+                .path(JOB_PATH)
+                .queryParam("userId", userId)
+                .queryParam("sessionId", sessionId)
+                .buildAndExpand(jobId)
+                .encode()
+                .toUri();
+        return fetch(userId, jobId, statusUri)
+                .map(snapshot -> interpret(userId, messageSeq, snapshot))
+                .orElseGet(Progress::failed);
     }
 
     // 접수·조회 요청에 걸린 시간도 함께 세도록 대기 시간 합이 아니라 실제로 흐른 시간으로 끊는다
@@ -120,51 +170,68 @@ public class CoachAiClient {
                 throw e;
             }
 
-            CoachAiJob.Snapshot snapshot;
-            try {
-                snapshot = restClient.get()
-                        .uri(URI.create(baseUrl() + accepted.statusUrl()))
-                        .headers(this::setToken)
-                        .retrieve()
-                        .body(CoachAiJob.Snapshot.class);
-            } catch (RestClientException e) {
-                log.warn("초불이 AI 상태 조회 실패. userId={}, jobId={}, cause={}", userId, accepted.jobId(), cause(e));
+            Optional<CoachAiJob.Snapshot> snapshot =
+                    fetch(userId, accepted.jobId(), URI.create(baseUrl() + accepted.statusUrl()));
+            if (snapshot.isEmpty()) {
                 return giveUp(accepted);
             }
-            if (snapshot == null || snapshot.status() == null) {
-                log.warn("초불이 AI 상태 응답이 비었습니다. userId={}, jobId={}", userId, accepted.jobId());
-                return giveUp(accepted);
-            }
-            switch (snapshot.status()) {
-                case CoachAiJob.COMPLETED -> {
-                    // 이어 붙인 입력을 반영하기 전에 끝난 Job이면 앞 메시지의 답이라 지금 답으로 쓰지 않는다
-                    if (isStale(accepted, snapshot)) {
-                        log.warn("초불이 AI Job이 이번 입력을 반영하지 않고 끝났습니다. userId={}, jobId={}, messageSeq={}, appliedInputSeq={}",
-                                userId, snapshot.jobId(), accepted.messageSeq(), snapshot.appliedInputSeq());
-                        return Optional.empty();
-                    }
-                    return completed(userId, snapshot);
+            Progress progress = interpret(userId, accepted.messageSeq(), snapshot.get());
+            switch (progress.phase()) {
+                case DONE -> {
+                    return Optional.of(progress.reply());
                 }
-                case CoachAiJob.FAILED, CoachAiJob.CANCELLED -> {
-                    String code = snapshot.error() == null ? null : snapshot.error().code();
-                    log.warn("초불이 AI Job 종료. userId={}, jobId={}, status={}, code={}",
-                            userId, snapshot.jobId(), snapshot.status(), code);
+                case FAILED -> {
                     return Optional.empty();
                 }
-                case CoachAiJob.WAITING_FOR_USER -> {
-                    // 이어 붙인 입력이 아직 반영 전이면 이전 질문이므로 계속 기다린다
-                    if (isApplied(accepted, snapshot)) {
-                        Optional<CoachAiResponse> question = question(snapshot.interaction());
-                        if (question.isPresent()) {
-                            return question;
-                        }
-                    }
-                }
-                default -> {
+                case RUNNING -> {
                     // queued·running: 계속 폴링
                 }
             }
         }
+    }
+
+    private Optional<CoachAiJob.Snapshot> fetch(Long userId, String jobId, URI statusUri) {
+        CoachAiJob.Snapshot snapshot;
+        try {
+            snapshot = restClient.get()
+                    .uri(statusUri)
+                    .headers(this::setToken)
+                    .retrieve()
+                    .body(CoachAiJob.Snapshot.class);
+        } catch (RestClientException e) {
+            log.warn("초불이 AI 상태 조회 실패. userId={}, jobId={}, cause={}", userId, jobId, cause(e));
+            return Optional.empty();
+        }
+        if (snapshot == null || snapshot.status() == null) {
+            log.warn("초불이 AI 상태 응답이 비었습니다. userId={}, jobId={}", userId, jobId);
+            return Optional.empty();
+        }
+        return Optional.of(snapshot);
+    }
+
+    private Progress interpret(Long userId, Long messageSeq, CoachAiJob.Snapshot snapshot) {
+        return switch (snapshot.status()) {
+            case CoachAiJob.COMPLETED -> {
+                // 이어 붙인 입력을 반영하기 전에 끝난 Job이면 앞 메시지의 답이라 지금 답으로 쓰지 않는다
+                if (isStale(messageSeq, snapshot)) {
+                    log.warn("초불이 AI Job이 이번 입력을 반영하지 않고 끝났습니다. userId={}, jobId={}, messageSeq={}, appliedInputSeq={}",
+                            userId, snapshot.jobId(), messageSeq, snapshot.appliedInputSeq());
+                    yield Progress.failed();
+                }
+                yield completed(userId, snapshot).map(Progress::done).orElseGet(Progress::failed);
+            }
+            case CoachAiJob.FAILED, CoachAiJob.CANCELLED -> {
+                String code = snapshot.error() == null ? null : snapshot.error().code();
+                log.warn("초불이 AI Job 종료. userId={}, jobId={}, status={}, code={}",
+                        userId, snapshot.jobId(), snapshot.status(), code);
+                yield Progress.failed();
+            }
+            // 이어 붙인 입력이 아직 반영 전이면 이전 질문이므로 계속 기다린다
+            case CoachAiJob.WAITING_FOR_USER -> isApplied(messageSeq, snapshot)
+                    ? question(snapshot.interaction()).map(Progress::done).orElseGet(() -> Progress.running(snapshot))
+                    : Progress.running(snapshot);
+            default -> Progress.running(snapshot);
+        };
     }
 
     private Optional<CoachAiResponse> completed(Long userId, CoachAiJob.Snapshot snapshot) {
@@ -190,17 +257,17 @@ public class CoachAiClient {
                 new CoachAiResponse.Question(choices, allowFreeText)));
     }
 
-    private boolean isApplied(CoachAiJob.Accepted accepted, CoachAiJob.Snapshot snapshot) {
-        if (accepted.messageSeq() == null) {
+    private static boolean isApplied(Long messageSeq, CoachAiJob.Snapshot snapshot) {
+        if (messageSeq == null) {
             return true;
         }
-        return snapshot.appliedInputSeq() != null && snapshot.appliedInputSeq() >= accepted.messageSeq();
+        return snapshot.appliedInputSeq() != null && snapshot.appliedInputSeq() >= messageSeq;
     }
 
     // 완료에서는 appliedInputSeq가 없으면 반영된 것으로 보고, 값이 있는데 이번 입력보다 작을 때만 거른다
-    private static boolean isStale(CoachAiJob.Accepted accepted, CoachAiJob.Snapshot snapshot) {
-        return accepted.messageSeq() != null && snapshot.appliedInputSeq() != null
-                && snapshot.appliedInputSeq() < accepted.messageSeq();
+    private static boolean isStale(Long messageSeq, CoachAiJob.Snapshot snapshot) {
+        return messageSeq != null && snapshot.appliedInputSeq() != null
+                && snapshot.appliedInputSeq() < messageSeq;
     }
 
     // 기다리다 포기한 Job이 계속 돌면 다음 메시지가 그 Job에 이어 붙으므로 취소를 보내고 대체 문장으로 답한다

@@ -23,8 +23,18 @@ public final class CoachAiJob {
 
     // appliedInputSeq: AI가 모델에 반영한 마지막 입력 순번
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Snapshot(String jobId, String status, CoachAiResponse result, Interaction interaction,
-                           Error error, Long appliedInputSeq) {
+    // message·plan: 진행 중 안내 문구와 플랜 단계. 단순 대화는 둘 다 null
+    public record Snapshot(String jobId, String status, String message, Plan plan, CoachAiResponse result,
+                           Interaction interaction, Error error, Long appliedInputSeq) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Plan(String title, List<Step> steps) {
+    }
+
+    // status: pending·running·completed·failed·interrupted
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Step(String title, String status) {
     }
 
     // 초불이가 되묻는 질문. 다음 일반 채팅을 보내면 AI가 질문을 닫고 그 입력으로 다시 계획한다

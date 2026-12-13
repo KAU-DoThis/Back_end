@@ -4,8 +4,10 @@ import com.dothis.fintris.block.code.BlockErrorCode;
 import com.dothis.fintris.block.entity.BlockStatus;
 import com.dothis.fintris.block.service.BlockService;
 import com.dothis.fintris.coach.client.CoachAiClient;
+import com.dothis.fintris.coach.client.CoachAiJob;
 import com.dothis.fintris.coach.client.CoachAiRequest;
 import com.dothis.fintris.coach.client.CoachAiResponse;
+import com.dothis.fintris.coach.dto.CoachJobResponse;
 import com.dothis.fintris.coach.dto.CoachMessageRequest;
 import com.dothis.fintris.coach.dto.CoachMessageResponse;
 import com.dothis.fintris.coach.dto.CoachRoomResponse;
@@ -159,5 +161,70 @@ class CoachChatServiceTest {
         assertThat(request.getValue().mood()).isEqualTo(new CoachAiRequest.AiMood("worried"));
         assertThat(response.mood()).isEqualTo(Mood.WORRIED);
         assertThat(response.moodScore()).isEqualTo(40);
+    }
+
+    @Test
+    void 접수하면_기다리지_않고_THINKING과_jobId를_준다() {
+        when(coachAiClient.submit(any())).thenReturn(Optional.of(
+                new CoachAiJob.Accepted("job-1", "queued", "/internal/ai/jobs/job-1", 1, 2L, true)));
+
+        CoachJobResponse response = service.submit(USER_ID, MESSAGE);
+
+        assertThat(response).isEqualTo(CoachJobResponse.thinking("job-1", 2L, null, null));
+        verify(coachAiClient, never()).chat(any());
+    }
+
+    @Test
+    void 접수하지_못하면_바로_DONE과_고정_문장() {
+        when(coachAiClient.submit(any())).thenReturn(Optional.empty());
+
+        CoachJobResponse response = service.submit(USER_ID, MESSAGE);
+
+        assertThat(response.status()).isEqualTo(CoachJobResponse.Status.DONE);
+        assertThat(response.reply()).isEqualTo(new CoachMessageResponse(CoachChatService.AI_UNAVAILABLE_TEXT, null, false)
+                .withMood(Mood.NEUTRAL, 50));
+    }
+
+    @Test
+    void 고민_중이면_안내_문구와_플랜_단계를_준다() {
+        when(coachAiClient.check(USER_ID, "session-1", "job-1", 1L)).thenReturn(new CoachAiClient.Progress(
+                CoachAiClient.Phase.RUNNING, "블록을 확인할게요.",
+                new CoachAiJob.Plan("여행 자금 이동 준비", List.of(new CoachAiJob.Step("현재 블록 확인", "running"))), null));
+
+        CoachJobResponse response = service.check(USER_ID, "session-1", "job-1", 1L);
+
+        assertThat(response).isEqualTo(new CoachJobResponse("job-1", 1L, CoachJobResponse.Status.THINKING,
+                "블록을 확인할게요.", new CoachJobResponse.Plan("여행 자금 이동 준비",
+                List.of(new CoachJobResponse.Step("현재 블록 확인", "RUNNING"))), null));
+    }
+
+    @Test
+    void 끝난_답을_여러_번_조회해도_이동_제안은_한_번만_만든다() {
+        when(coachAiClient.check(USER_ID, "session-1", "job-1", 1L)).thenReturn(new CoachAiClient.Progress(
+                CoachAiClient.Phase.DONE, null, null,
+                new CoachAiResponse("옮겨 드릴게요", new CoachAiResponse.Transfer(3L, 1L, 50_000L))));
+        Object card = new Object();
+        when(coachProposalService.propose(eq(USER_ID), eq(new ProposalCreateRequest(3L, 1L, 50_000L))))
+                .thenReturn(new ProposalActionResponse(31L, ProposalStatus.PENDING, "이렇게 옮길까요?", card));
+
+        CoachJobResponse first = service.check(USER_ID, "session-1", "job-1", 1L);
+        CoachJobResponse second = service.check(USER_ID, "session-1", "job-1", 1L);
+
+        assertThat(first.status()).isEqualTo(CoachJobResponse.Status.DONE);
+        assertThat(first.reply().card()).isSameAs(card);
+        assertThat(second).isSameAs(first);
+        verify(coachProposalService).propose(any(), any());
+        verify(coachAiClient).check(any(), any(), any(), any());
+    }
+
+    @Test
+    void AI가_실패하면_DONE과_고정_문장() {
+        when(coachAiClient.check(USER_ID, "session-1", "job-1", 1L)).thenReturn(new CoachAiClient.Progress(
+                CoachAiClient.Phase.FAILED, null, null, null));
+
+        CoachJobResponse response = service.check(USER_ID, "session-1", "job-1", 1L);
+
+        assertThat(response.reply()).isEqualTo(new CoachMessageResponse(CoachChatService.AI_UNAVAILABLE_TEXT, null, false)
+                .withMood(Mood.NEUTRAL, 50));
     }
 }

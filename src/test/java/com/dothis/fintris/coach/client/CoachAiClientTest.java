@@ -106,6 +106,59 @@ class CoachAiClientTest {
     }
 
     @Test
+    void 접수만_하면_기다리지_않고_접수증을_돌려준다() {
+        expectAccepted();
+
+        Optional<CoachAiJob.Accepted> accepted = client.submit(REQUEST);
+
+        assertThat(accepted).isPresent();
+        assertThat(accepted.get().jobId()).isEqualTo("job-1");
+        assertThat(accepted.get().messageSeq()).isEqualTo(1L);
+        assertThat(sleeps).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 진행_중이면_안내_문구와_플랜_단계를_돌려준다() {
+        expectStatus("""
+                {"jobId":"job-1","status":"running","message":"블록을 확인할게요.",
+                 "plan":{"planId":"p1","title":"여행 자금 이동 준비","currentStepId":"s1",
+                  "steps":[{"stepId":"s1","title":"현재 블록 확인","status":"running"},
+                           {"stepId":"s2","title":"이동 제안 준비","status":"pending"}]},
+                 "result":null}""");
+
+        CoachAiClient.Progress progress = client.check(123L, "room-1", "job-1", 1L);
+
+        assertThat(progress.phase()).isEqualTo(CoachAiClient.Phase.RUNNING);
+        assertThat(progress.message()).isEqualTo("블록을 확인할게요.");
+        assertThat(progress.plan()).isEqualTo(new CoachAiJob.Plan("여행 자금 이동 준비", List.of(
+                new CoachAiJob.Step("현재 블록 확인", "running"), new CoachAiJob.Step("이동 제안 준비", "pending"))));
+        server.verify();
+    }
+
+    @Test
+    void 조회해서_끝났으면_답을_돌려준다() {
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":1,
+                 "result":{"text":"좋은 하루예요","transfer":null}}""");
+
+        CoachAiClient.Progress progress = client.check(123L, "room-1", "job-1", 1L);
+
+        assertThat(progress.phase()).isEqualTo(CoachAiClient.Phase.DONE);
+        assertThat(progress.reply()).isEqualTo(new CoachAiResponse("좋은 하루예요", null));
+        server.verify();
+    }
+
+    @Test
+    void 조회가_실패하면_FAILED() {
+        server.expect(requestTo(BASE + STATUS_PATH))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThat(client.check(123L, "room-1", "job-1", 1L).phase()).isEqualTo(CoachAiClient.Phase.FAILED);
+        server.verify();
+    }
+
+    @Test
     void Job이_실패하면_비워서_돌려준다() {
         expectAccepted();
         expectStatus("""
