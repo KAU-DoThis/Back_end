@@ -32,6 +32,9 @@ public class ContextRuleService {
 
     @Transactional
     public ContextRuleResponse create(Long userId, Long questionId) {
+        // 잠금을 맨 먼저 건다. MySQL(REPEATABLE READ)은 첫 조회 때 스냅샷이 정해져서, 잠금보다 먼저 조회하면
+        // 잠금을 기다린 뒤에도 앞 요청이 저장한 규칙이 안 보인다
+        contextRuleRepository.lockUser(userId);
         ContextQuestion question = contextQuestionRepository.findById(questionId)
                 .orElseThrow(() -> GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_NOT_FOUND));
         if (!question.isOwnedBy(userId)) {
@@ -48,7 +51,6 @@ public class ContextRuleService {
         if (match == null) {
             throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_NO_MATCH);
         }
-        contextRuleRepository.lockUser(userId);
         boolean duplicate = contextRuleRepository.findAllByUser_IdAndQuestionType(userId, question.getType()).stream()
                 .anyMatch(rule -> match.equals(rule.getMatch()));
         if (duplicate) {
