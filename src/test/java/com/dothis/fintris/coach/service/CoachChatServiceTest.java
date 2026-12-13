@@ -75,7 +75,7 @@ class CoachChatServiceTest {
         CoachMessageResponse response = service.send(USER_ID, MESSAGE);
 
         assertThat(response).isEqualTo(new CoachMessageResponse("한 달 목표 지출액은 얼마야?", null, true,
-                List.of("5만원", "6만원"), false));
+                List.of("5만원", "6만원"), false).withMood(Mood.NEUTRAL, 50));
         verify(coachProposalService, never()).propose(any(), any());
     }
 
@@ -93,7 +93,7 @@ class CoachChatServiceTest {
         assertThat(request.getValue().sessionId()).isEqualTo("session-1");
         assertThat(request.getValue().requestId()).isNotBlank();
         assertThat(request.getValue().text()).isEqualTo("여행에서 생활비로 5만원 옮겨줘");
-        assertThat(response).isEqualTo(new CoachMessageResponse("좋은 하루예요", null, true));
+        assertThat(response).isEqualTo(new CoachMessageResponse("좋은 하루예요", null, true).withMood(Mood.NEUTRAL, 50));
         verify(coachProposalService, never()).propose(any(), any());
     }
 
@@ -121,7 +121,8 @@ class CoachChatServiceTest {
 
         CoachMessageResponse response = service.send(USER_ID, MESSAGE);
 
-        assertThat(response).isEqualTo(new CoachMessageResponse(CoachChatService.TRANSFER_RETRY_TEXT, null, true));
+        assertThat(response).isEqualTo(new CoachMessageResponse(CoachChatService.TRANSFER_RETRY_TEXT, null, true)
+                .withMood(Mood.NEUTRAL, 50));
     }
 
     @Test
@@ -141,6 +142,22 @@ class CoachChatServiceTest {
 
         CoachMessageResponse response = service.send(USER_ID, MESSAGE);
 
-        assertThat(response).isEqualTo(new CoachMessageResponse(CoachChatService.AI_UNAVAILABLE_TEXT, null, false));
+        assertThat(response).isEqualTo(new CoachMessageResponse(CoachChatService.AI_UNAVAILABLE_TEXT, null, false)
+                .withMood(Mood.NEUTRAL, 50));
+    }
+
+    @Test
+    void 블록_상태로_정한_기분을_AI_요청과_답에_같이_싣는다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of(
+                MoodCalculatorTest.block(BlockStatus.DANGER), MoodCalculatorTest.block(BlockStatus.DANGER)));
+        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("괜찮아요", null)));
+
+        CoachMessageResponse response = service.send(USER_ID, MESSAGE);
+
+        ArgumentCaptor<CoachAiRequest> request = ArgumentCaptor.forClass(CoachAiRequest.class);
+        verify(coachAiClient).chat(request.capture());
+        assertThat(request.getValue().mood()).isEqualTo(new CoachAiRequest.AiMood("worried"));
+        assertThat(response.mood()).isEqualTo(Mood.WORRIED);
+        assertThat(response.moodScore()).isEqualTo(40);
     }
 }

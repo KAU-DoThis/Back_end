@@ -28,7 +28,8 @@ class CoachAiClientTest {
     private static final String BASE = "http://ai.test";
     private static final String STATUS_PATH = "/internal/ai/jobs/job-1?userId=123&sessionId=room-1";
     private static final CoachAiRequest REQUEST =
-            new CoachAiRequest(123L, "room-1", "req-1", "여행으로 5만원 옮겨줘", List.of(), List.of());
+            new CoachAiRequest(123L, "room-1", "req-1", "여행으로 5만원 옮겨줘", List.of(), List.of(),
+                    new CoachAiRequest.AiMood("neutral"));
 
     private MockRestServiceServer server;
     private CoachAiClient client;
@@ -69,6 +70,7 @@ class CoachAiClientTest {
                 .andExpect(header(CoachAiClient.INTERNAL_TOKEN_HEADER, "token"))
                 .andExpect(jsonPath("$.requestId").value("req-1"))
                 .andExpect(jsonPath("$.sessionId").value("room-1"))
+                .andExpect(jsonPath("$.mood.type").value("neutral"))
                 .andRespond(withStatus(HttpStatus.ACCEPTED).contentType(MediaType.APPLICATION_JSON).body(body));
     }
 

@@ -1,5 +1,6 @@
 package com.dothis.fintris.coach.service;
 
+import com.dothis.fintris.block.dto.BlockResponse;
 import com.dothis.fintris.block.service.BlockService;
 import com.dothis.fintris.coach.client.CoachAiClient;
 import com.dothis.fintris.coach.client.CoachAiRequest;
@@ -16,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -51,11 +53,18 @@ public class CoachChatService {
         return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS, mood.mood(), mood.score());
     }
 
+    // 이동은 제안만 하고 아직 옮기지 않으므로, AI에 보낸 블록으로 정한 기분을 답에도 그대로 쓴다
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {
+        List<BlockResponse> blocks = blockService.getBlocks(userId, null);
+        MoodCalculator.Result mood = MoodCalculator.calculate(blocks);
         // 메시지마다 새 requestId를 쓴다. 같은 방에서 진행 중인 Job이 있으면 AI가 그 Job에 이어 받는다
         CoachAiRequest aiRequest = new CoachAiRequest(userId, request.sessionId(), UUID.randomUUID().toString(),
-                request.text(), blockService.getBlocks(userId, null), waitingFundService.getWaitingFunds(userId));
+                request.text(), blocks, waitingFundService.getWaitingFunds(userId),
+                new CoachAiRequest.AiMood(mood.mood().name().toLowerCase(Locale.ROOT)));
+        return reply(userId, aiRequest).withMood(mood.mood(), mood.score());
+    }
 
+    private CoachMessageResponse reply(Long userId, CoachAiRequest aiRequest) {
         Optional<CoachAiResponse> reply = coachAiClient.chat(aiRequest);
         if (reply.isEmpty()) {
             return new CoachMessageResponse(AI_UNAVAILABLE_TEXT, null, false);
