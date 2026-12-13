@@ -7,6 +7,8 @@ import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.block.service.BlockStatusJudge;
 import com.dothis.fintris.block.service.BlockStatusService;
+import com.dothis.fintris.contextquestion.entity.ContextQuestion;
+import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.notification.code.NotificationErrorCode;
 import com.dothis.fintris.notification.dto.NotificationBlock;
@@ -50,6 +52,7 @@ class NotificationServiceTest {
     @Mock NotificationRepository notificationRepository;
     @Mock BlockRepository blockRepository;
     @Mock BlockStatusService blockStatusService;
+    @Mock ContextQuestionRepository contextQuestionRepository;
     @InjectMocks NotificationService service;
 
     private User user(Long id) {
@@ -117,6 +120,27 @@ class NotificationServiceTest {
         assertThat(items.get(0).block()).isEqualTo(new NotificationBlock(10L, BlockColor.O, BlockStatus.CAUTION, 30));
         assertThat(items.get(1).block()).isNull();
         assertThat(items.get(2).block()).isNull();
+    }
+
+    @Test
+    @DisplayName("질문 알림에는 답할 수 있는 마지막 시각(질문을 만든 지 7일)을 붙인다")
+    void expiresAtOfQuestionNotification() {
+        LocalDateTime created = LocalDateTime.of(2026, 10, 14, 9, 0);
+        Notification asked = notification(301, NotificationType.CONTEXT_QUESTION, "무엇을 샀어요?", LocalDateTime.now());
+        ReflectionTestUtils.setField(asked, "refId", 56L);
+        Notification report = notification(302, NotificationType.REPORT, "리포트가 나왔어요", LocalDateTime.now());
+        when(notificationRepository.findByUser_IdAndTypeInOrderByCreatedAtDescIdDesc(eq(USER_ID), any(), any()))
+                .thenReturn(new SliceImpl<>(List.of(asked, report), PageRequest.of(0, 20), false));
+        ContextQuestion question = ContextQuestion.builder().user(user(USER_ID)).build();
+        ReflectionTestUtils.setField(question, "id", 56L);
+        ReflectionTestUtils.setField(question, "createdAt", created);
+        when(contextQuestionRepository.findAllById(any())).thenReturn(List.of(question));
+
+        List<NotificationListResponse.Item> items =
+                service.getNotifications(USER_ID, NotificationCategory.ALL, 0, 20).groups().getFirst().items();
+
+        assertThat(items.get(0).expiresAt()).isEqualTo(created.plusDays(7));
+        assertThat(items.get(1).expiresAt()).isNull();
     }
 
     @Test
