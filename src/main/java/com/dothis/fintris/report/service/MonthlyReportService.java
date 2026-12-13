@@ -24,6 +24,8 @@ import com.dothis.fintris.transaction.repository.DayTotal;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.transaction.service.BlockTargetResolver;
 import com.dothis.fintris.user.entity.UserSetting;
+import com.dothis.fintris.user.entity.User;
+import com.dothis.fintris.user.repository.UserRepository;
 import com.dothis.fintris.user.repository.UserSettingRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,7 @@ public class MonthlyReportService {
     private final BlockTransferRepository blockTransferRepository;
     private final SavingGoalRepository savingGoalRepository;
     private final UserSettingRepository userSettingRepository;
+    private final UserRepository userRepository;
 
     // 집계 기간. 지난달 이전은 그 달 전체, 이번 달은 오늘까지
     record Period(YearMonth month, LocalDate from, LocalDate to) {
@@ -87,6 +90,10 @@ public class MonthlyReportService {
         }
 
         MonthlyReportResponse.Spending spending = spending(userId, period, previous);
+        // 가입 전 달은 0원 리포트 대신 리포트 없음. 연동으로 가져온 가입 전 거래가 있으면 그대로 보여 준다
+        if (spending.total() == 0 && isBeforeSignup(userId, month)) {
+            return null;
+        }
         List<CategoryChange> changes = categoryChanges(userId, period, previous);
         List<SavingGoal> confirmedGoals = confirmedGoals(userId, period);
         MonthlyReportResponse.Saving saving = saving(confirmedGoals);
@@ -101,6 +108,13 @@ public class MonthlyReportService {
     }
 
     // ---------- 지출 ----------
+
+    private boolean isBeforeSignup(Long userId, YearMonth month) {
+        return userRepository.findById(userId)
+                .map(User::getCreatedAt)
+                .map(createdAt -> month.isBefore(YearMonth.from(createdAt)))
+                .orElse(false);
+    }
 
     private MonthlyReportResponse.Spending spending(Long userId, Period period, Period previous) {
         long[] now = dailySpent(userId, period);
