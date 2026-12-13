@@ -20,6 +20,7 @@ import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
+import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,12 +52,13 @@ class DutchPayServiceTest {
     @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @Mock TransactionRepository transactionRepository;
     @Mock WaitingFundRepository waitingFundRepository;
+    @Mock WaitingFundLedger waitingFundLedger;
     private DutchPayService service;
 
     @BeforeEach
     void setUp() {
         DutchPayRecalculator recalculator = new DutchPayRecalculator(
-                dutchPayRepository, dutchPayTransactionRepository, new DutchPayShareCalculator(), waitingFundRepository);
+                dutchPayRepository, dutchPayTransactionRepository, new DutchPayShareCalculator(), waitingFundRepository, waitingFundLedger);
         service = new DutchPayService(dutchPayRepository, dutchPayTransactionRepository, transactionRepository, recalculator);
     }
 

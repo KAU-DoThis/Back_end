@@ -12,7 +12,9 @@ import com.dothis.fintris.coach.dto.CoachMessageResponse;
 import com.dothis.fintris.coach.dto.CoachRoomResponse;
 import com.dothis.fintris.coach.dto.ProposalActionResponse;
 import com.dothis.fintris.coach.dto.ProposalCreateRequest;
+import com.dothis.fintris.coach.dto.SavingGoalProposalCard;
 import com.dothis.fintris.global.exception.GeneralException;
+import com.dothis.fintris.saving.service.SavingGoalProposalService;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +51,7 @@ public class CoachChatService {
             "여행 블록에서 생활비로 5만원 옮겨줘");
     static final String AI_UNAVAILABLE_TEXT = "초불이가 잠깐 자리를 비웠어요. 블록 옮기기는 블록 화면에서 할 수 있어요.";
     static final Duration FINISHED_TTL = Duration.ofHours(1);
+    static final String SAVING_GOAL_RETRY_TEXT = "어떤 지출을 줄여 볼지 다시 말해 주세요.";
     static final String TRANSFER_RETRY_TEXT = "어느 블록에서 어디로 얼마를 옮길지 다시 말해 주세요.";
 
     private final CoachAiClient coachAiClient;
@@ -58,6 +61,7 @@ public class CoachChatService {
     private final IgnoredWarningFinder ignoredWarningFinder;
     // 끝난 답. 서버 한 대 기준 메모리에 두고, AI가 Job을 지우는 시간(1시간)이 지나면 버린다
     private final Map<String, Finished> finished = new ConcurrentHashMap<>();
+    private final SavingGoalProposalService savingGoalProposalService;
 
     private record Finished(CoachJobResponse response, Instant at) {
     }
@@ -138,11 +142,46 @@ public class CoachChatService {
         if (question != null) {
             return new CoachMessageResponse(reply.get().text(), null, true, question.choices(), question.allowFreeText());
         }
+        // AI는 한 번에 한 종류만 제안한다. 절약 목표 제안이 있으면 그걸 카드로 만든다
+        if (reply.get().savingGoalProposal() != null) {
+            return proposeSavingGoal(userId, reply.get().savingGoalProposal());
+        }
         CoachAiResponse.Transfer transfer = reply.get().transfer();
         if (transfer == null) {
             return new CoachMessageResponse(reply.get().text(), null, true);
         }
         return propose(userId, transfer);
+    }
+
+    // 절약 목표 카드 문장도 숫자가 틀리지 않게 서버 문장을 쓴다. AI 문장은 다른 기준(직전 3개월 평균)일 수 있다
+    private CoachMessageResponse proposeSavingGoal(Long userId, CoachAiResponse.SavingGoalProposal proposal) {
+        SavingGoalProposalService.Result result = savingGoalProposalService.propose(userId,
+                proposal.categoryId(), proposal.categoryCode(), proposal.targetAmount());
+        if (result.card() == null) {
+            return new CoachMessageResponse(savingGoalFailureText(result), null, true);
+        }
+        return new CoachMessageResponse(savingGoalText(result.card()), result.card(), true);
+    }
+
+    static String savingGoalText(SavingGoalProposalCard card) {
+        String target = card.targetCount() != null
+                ? card.targetCount() + "번으로"
+                : won(card.targetAmount()) + "으로";
+        return "지난달 %s에 %d번, %s 썼어요. %s 줄이면 %s 아낄 수 있어요. 목표로 정할까요?"
+                .formatted(card.categoryName(), card.lastMonthCount(), won(card.lastMonthAmount()), target,
+                        won(card.expectedSaving()));
+    }
+
+    static String savingGoalFailureText(SavingGoalProposalService.Result result) {
+        return switch (result.failure()) {
+            case ALREADY_ACTIVE -> "이미 진행 중인 " + result.categoryName() + " 절약 목표가 있어요. 절약 탭에서 확인해 보세요.";
+            case NO_EXPECTED_SAVING -> "지난달 " + result.categoryName() + " 지출이 적어서 지금은 줄일 목표를 잡기 어려워요.";
+            case CATEGORY_NOT_FOUND -> SAVING_GOAL_RETRY_TEXT;
+        };
+    }
+
+    private static String won(long amount) {
+        return String.format("%,d원", amount);
     }
 
     // 이동 카드 문장은 숫자가 틀리지 않게 서버 문장을 쓴다. AI가 준 블록·금액이 맞지 않으면 다시 묻는다

@@ -122,7 +122,7 @@ public class TransactionSyncService {
         return e.getClass().getSimpleName();
     }
 
-    // 이번 동기화 범위 중 블록 확정 뒤의 출금만 본다. 거래 하나씩 따로 저장하고, 블록 충돌이면 그 거래만 다시 시도한다
+    // 이번 동기화 범위 중 블록 확정 뒤의 출금(블록 반영)과 입금(추가 입금 나눌 돈)을 본다. 거래 하나씩 따로 저장하고, 블록 충돌이면 그 거래만 다시 시도한다
     void reconcileBlocks(Long userId, LocalDate checkFrom) {
         Optional<LocalDateTime> confirmedAt = blockReflector.blocksConfirmedAt(userId);
         if (confirmedAt.isEmpty()) {
@@ -130,7 +130,9 @@ public class TransactionSyncService {
         }
         LocalDateTime from = checkFrom.atStartOfDay().isAfter(confirmedAt.get())
                 ? checkFrom.atStartOfDay() : confirmedAt.get();
-        for (Long transactionId : transactionRepository.findOutgoingIdsSince(userId, from)) {
+        List<Long> ids = new ArrayList<>(transactionRepository.findOutgoingIdsSince(userId, from));
+        ids.addAll(transactionRepository.findIncomingIdsSince(userId, from));
+        for (Long transactionId : ids) {
             for (int attempt = 1; ; attempt++) {
                 try {
                     blockReflectionService.reconcileIfNeeded(transactionId, confirmedAt.get());
@@ -288,7 +290,6 @@ public class TransactionSyncService {
     }
 
     // v5 규칙: 은행 거래의 가맹점·수취인은 적요(desc3)만 쓴다
-    // TODO: 수취인이 사람 이름이면 마스킹(김OO)해 저장한다 — 사람 이름 판별 기준이 정해지면 붙인다
     private String merchantOrPayee(BankTransaction transaction) {
         String value = transaction.desc3();
         if (value == null || value.isBlank()) {
