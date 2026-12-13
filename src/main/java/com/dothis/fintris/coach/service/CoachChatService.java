@@ -62,8 +62,10 @@ public class CoachChatService {
 
     public CoachRoomResponse enter(Long userId) {
         List<BlockResponse> blocks = blockService.getBlocks(userId, null);
-        MoodCalculator.Result mood = mood(userId, blocks);
-        return new CoachRoomResponse(UUID.randomUUID().toString(), CoachGreeting.of(mood.mood(), blocks),
+        Optional<Long> warnedBlockId = ignoredWarningFinder.findIgnored(userId, blockIds(blocks));
+        MoodCalculator.Result mood = MoodCalculator.calculate(blocks, warnedBlockId.isPresent());
+        return new CoachRoomResponse(UUID.randomUUID().toString(),
+                CoachGreeting.of(mood.mood(), blocks, warnedBlockId.orElse(null)),
                 SUGGESTIONS, mood.mood(), mood.score());
     }
 
@@ -112,8 +114,11 @@ public class CoachChatService {
     }
 
     private MoodCalculator.Result mood(Long userId, List<BlockResponse> blocks) {
-        Set<Long> blockIds = blocks.stream().map(BlockResponse::blockId).collect(Collectors.toSet());
-        return MoodCalculator.calculate(blocks, ignoredWarningFinder.ignored(userId, blockIds));
+        return MoodCalculator.calculate(blocks, ignoredWarningFinder.findIgnored(userId, blockIds(blocks)).isPresent());
+    }
+
+    private static Set<Long> blockIds(List<BlockResponse> blocks) {
+        return blocks.stream().map(BlockResponse::blockId).collect(Collectors.toSet());
     }
 
     private void pruneFinished() {

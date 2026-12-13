@@ -74,6 +74,17 @@ class CoachChatServiceTest {
     }
 
     @Test
+    void 경고를_무시했으면_그_블록_이름으로_인사한다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of(MoodCalculatorTest.block(BlockStatus.CAUTION)));
+        when(ignoredWarningFinder.findIgnored(eq(USER_ID), any())).thenReturn(Optional.of(1L));
+
+        CoachRoomResponse response = service.enter(USER_ID);
+
+        assertThat(response.mood()).isEqualTo(Mood.ANGRY);
+        assertThat(response.greeting()).isEqualTo("생활비 블록, 경고 받고 나서 쓰는 속도가 더 빨라졌어요! 이번 주는 같이 줄여 봐요.");
+    }
+
+    @Test
     void 절약_목표_제안이면_서버가_계산한_카드와_서버_문장으로_답한다() {
         when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of());
         when(waitingFundService.getWaitingFunds(USER_ID)).thenReturn(List.of());
@@ -279,7 +290,7 @@ class CoachChatServiceTest {
     @Test
     void 경고를_무시했으면_점수는_두고_기분만_분노로_싣는다() {
         when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of(MoodCalculatorTest.block(BlockStatus.CAUTION)));
-        when(ignoredWarningFinder.ignored(eq(USER_ID), any())).thenReturn(true);
+        when(ignoredWarningFinder.findIgnored(eq(USER_ID), any())).thenReturn(Optional.of(1L));
         when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("또 썼네요", null)));
 
         CoachMessageResponse response = service.send(USER_ID, MESSAGE);

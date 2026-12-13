@@ -19,13 +19,15 @@ public final class CoachGreeting {
     static final String NEUTRAL = "%s 블록이 조금 빠듯해요. 같이 살펴볼까요?";
     static final String WORRIED = "%s 블록이 많이 줄었어요. 다른 블록에서 조금 옮겨 볼까요?";
     static final String SAD = "위험한 블록이 여러 개예요. %s 블록부터 같이 정리해 봐요.";
-    // 어느 블록의 경고인지는 IgnoredWarningFinder가 알려 주지 않으므로 블록 이름 없이 말한다
-    static final String ANGRY = "경고 받고 나서 쓰는 속도가 더 빨라졌어요! 이번 주는 같이 줄여 봐요.";
+    // 경고를 무시한 블록 이름을 넣는다. 블록을 못 찾으면 이름 없이 말한다
+    static final String ANGRY = "%s 블록, 경고 받고 나서 쓰는 속도가 더 빨라졌어요! 이번 주는 같이 줄여 봐요.";
+    static final String ANGRY_NO_BLOCK = "경고 받고 나서 쓰는 속도가 더 빨라졌어요! 이번 주는 같이 줄여 봐요.";
 
     private CoachGreeting() {
     }
 
-    public static String of(Mood mood, List<BlockResponse> blocks) {
+    // warnedBlockId: 경고를 무시한 블록 (분노일 때만)
+    public static String of(Mood mood, List<BlockResponse> blocks, Long warnedBlockId) {
         if (blocks.isEmpty()) {
             return NO_BLOCK;
         }
@@ -33,7 +35,11 @@ public final class CoachGreeting {
             return HAPPY;
         }
         if (mood == Mood.ANGRY) {
-            return ANGRY;
+            return blocks.stream()
+                    .filter(block -> block.blockId() != null && block.blockId().equals(warnedBlockId))
+                    .findFirst()
+                    .map(block -> ANGRY.formatted(block.name()))
+                    .orElse(ANGRY_NO_BLOCK);
         }
         Optional<String> worst = worstBlockName(blocks);
         if (worst.isEmpty()) {
