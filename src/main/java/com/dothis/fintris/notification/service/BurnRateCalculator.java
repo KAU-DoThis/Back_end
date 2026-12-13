@@ -84,6 +84,19 @@ final class BurnRateCalculator {
         return balance / remainingDays / 100 * 100;
     }
 
+    // 초불이 한마디. AI 문장이 붙기 전까지 쓰는 틀이고, 숫자는 위에서 계산한 값만 쓴다
+    static String advice(long safeDaily, List<TopIncrease> topIncreases) {
+        if (safeDaily <= 0) {
+            return "잔액이 거의 없어요. 다른 블록에서 조금 채워 두면 마음이 편해요.";
+        }
+        String keep = "오늘부터 하루 %,d원 안에서 쓰면 기간 끝까지 버틸 수 있어요.".formatted(safeDaily);
+        if (topIncreases.isEmpty()) {
+            return keep;
+        }
+        TopIncrease top = topIncreases.getFirst();
+        return "%s에 평소보다 %,d원 더 썼어요. %s".formatted(top.label(), top.extraAmount(), keep);
+    }
+
     // 카테고리별로 최근 7일에 쓴 돈 − 평소 일주일(4주 합 ÷ 4). 더 쓴 곳만, 많이 더 쓴 순
     static List<TopIncrease> topIncreases(List<CategorySpent> recentInBlock, List<CategorySpent> usualAll) {
         Map<Long, Long> usual = byCategory(usualAll);
@@ -91,7 +104,7 @@ final class BurnRateCalculator {
                 .map(spent -> {
                     long usualWeek = usual.getOrDefault(spent.categoryId(), 0L) * RECENT_DAYS / USUAL_DAYS;
                     String label = spent.name() != null ? spent.name() : UNCLASSIFIED_NAME;
-                    return new TopIncrease(label, spent.count() + "건", spent.amount() - usualWeek);
+                    return new TopIncrease(spent.categoryId(), label, spent.count() + "건", spent.amount() - usualWeek);
                 })
                 .filter(increase -> increase.extraAmount() > 0)
                 .sorted(Comparator.comparingLong(TopIncrease::extraAmount).reversed())

@@ -1,5 +1,8 @@
 package com.dothis.fintris.notification.push;
 
+import com.dothis.fintris.category.entity.Category;
+import com.dothis.fintris.contextquestion.entity.ContextQuestion;
+import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.notification.entity.ContextFrequency;
 import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationSetting;
@@ -12,6 +15,7 @@ import com.dothis.fintris.notification.repository.NotificationRepository;
 import com.dothis.fintris.notification.repository.NotificationSettingRepository;
 import com.dothis.fintris.notification.repository.PushTokenRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
+import com.dothis.fintris.transaction.entity.Transaction;
 import com.dothis.fintris.user.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +48,7 @@ class PushDispatcherTest {
     @Mock PushTokenRepository pushTokenRepository;
     @Mock NotificationLogRepository notificationLogRepository;
     @Mock ExpoPushClient expoPushClient;
+    @Mock ContextQuestionRepository contextQuestionRepository;
     @InjectMocks PushDispatcher dispatcher;
 
     private User user;
@@ -93,6 +98,26 @@ class PushDispatcherTest {
         ArgumentCaptor<List<PushMessage>> messages = ArgumentCaptor.captor();
         verify(expoPushClient).send(messages.capture());
         assertThat(messages.getValue().getFirst().data()).containsEntry("type", "BURN_RATE").containsEntry("refId", 10L);
+    }
+
+    @Test
+    @DisplayName("질문 알림 푸시에는 거래의 지금 카테고리 id를 같이 보낸다")
+    void questionPushCarriesCategoryId() {
+        given(NotificationType.CONTEXT_QUESTION);
+        givenAlwaysOpen();
+        Category food = Category.builder().code("FOOD").name("식비").build();
+        ReflectionTestUtils.setField(food, "id", 3L);
+        Transaction transaction = Transaction.builder().user(user).category(food).build();
+        ContextQuestion question = ContextQuestion.builder().user(user).transaction(transaction).build();
+        when(contextQuestionRepository.findById(10L)).thenReturn(Optional.of(question));
+        when(pushTokenRepository.findAllByUser_Id(USER_ID)).thenReturn(List.of(token("ExponentPushToken[phone]")));
+        when(expoPushClient.send(any())).thenReturn(List.of(PushResult.SENT));
+
+        dispatcher.dispatch(301L);
+
+        ArgumentCaptor<List<PushMessage>> messages = ArgumentCaptor.captor();
+        verify(expoPushClient).send(messages.capture());
+        assertThat(messages.getValue().getFirst().data()).containsEntry("refId", 10L).containsEntry("categoryId", 3L);
     }
 
     @Test

@@ -84,6 +84,11 @@ public class ContextQuestion extends BaseEntity {
         return now.minusDays(ANSWER_DAYS);
     }
 
+    // 이 시각이 지나면 답할 수 없다. 아직 저장 전이면 null
+    public LocalDateTime expiresAt() {
+        return getCreatedAt() == null ? null : getCreatedAt().plusDays(ANSWER_DAYS);
+    }
+
     public boolean isAnswerableAt(LocalDateTime now) {
         return isOpen() && (getCreatedAt() == null || getCreatedAt().isAfter(answerableSince(now)));
     }

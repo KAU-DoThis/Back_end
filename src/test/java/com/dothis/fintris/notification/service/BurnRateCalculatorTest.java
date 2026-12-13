@@ -80,8 +80,19 @@ class BurnRateCalculatorTest {
         List<TopIncrease> increases = BurnRateCalculator.topIncreases(recent, usual);
 
         assertThat(increases).containsExactly(
-                new TopIncrease("배달/외식", "4건", 62_000),
-                new TopIncrease("카페/간식", "6건", 18_000),
-                new TopIncrease("미분류", "1건", 5_000));
+                new TopIncrease(2L, "배달/외식", "4건", 62_000),
+                new TopIncrease(3L, "카페/간식", "6건", 18_000),
+                new TopIncrease(null, "미분류", "1건", 5_000));
+    }
+
+    @Test
+    @DisplayName("초불이 한마디는 가장 많이 더 쓴 곳과 하루에 써도 되는 돈으로 만든다")
+    void advice() {
+        assertThat(BurnRateCalculator.advice(52_700, List.of(new TopIncrease(2L, "배달/외식", "4건", 62_000))))
+                .isEqualTo("배달/외식에 평소보다 62,000원 더 썼어요. 오늘부터 하루 52,700원 안에서 쓰면 기간 끝까지 버틸 수 있어요.");
+        assertThat(BurnRateCalculator.advice(52_700, List.of()))
+                .isEqualTo("오늘부터 하루 52,700원 안에서 쓰면 기간 끝까지 버틸 수 있어요.");
+        assertThat(BurnRateCalculator.advice(0, List.of()))
+                .isEqualTo("잔액이 거의 없어요. 다른 블록에서 조금 채워 두면 마음이 편해요.");
     }
 }

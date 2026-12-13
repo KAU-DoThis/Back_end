@@ -39,6 +39,7 @@ public class ContextQuestionService {
     private static final String FREE_TEXT_NOTICE = "적은 내용은 분류에만 쓰고 저장하지 않아요";
 
     static final String DUTCH_PAY = "DUTCH_PAY";
+    static final String DUTCH_PAY_LABEL = "나눠서 냄 (더치페이)";
 
     private final ContextQuestionRepository contextQuestionRepository;
     private final ContextRuleRepository contextRuleRepository;
@@ -132,9 +133,9 @@ public class ContextQuestionService {
 
     private ContextQuestionResponse toResponse(ContextQuestion question, Map<String, String> categoryNames,
                                                LocalDate today) {
-        // 카테고리 코드가 아닌 선택지(야간 배달 답)는 값 그대로 보여준다
+        // 더치페이는 정해 둔 문구로, 카테고리 코드가 아닌 선택지(야간 배달 답)는 값 그대로 보여준다
         List<Option> options = question.getOptions().stream()
-                .map(tag -> new Option(tag, categoryNames.getOrDefault(tag, tag)))
+                .map(tag -> new Option(tag, DUTCH_PAY.equals(tag) ? DUTCH_PAY_LABEL : categoryNames.getOrDefault(tag, tag)))
                 .toList();
         return new ContextQuestionResponse(
                 question.getId(),
