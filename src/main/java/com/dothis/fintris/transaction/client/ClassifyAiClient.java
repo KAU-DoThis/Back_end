@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 // 거래 분류 (AI 서버 내부 API). AI는 Job으로 받는다: POST → 202 접수증 → statusUrl 조회 → completed면 result.results
 // 동기화 백그라운드 스레드에서 부르므로 끝날 때까지 기다린다. 실패하면 비워서 돌려주고 거래는 다음 동기화 때 다시 보낸다
@@ -65,10 +66,16 @@ public class ClassifyAiClient {
 
     // 묶음 하나라도 실패하면 전체를 비운다. 일부만 저장하면 다음 동기화 때 어느 거래를 다시 보낼지 헷갈린다
     public Optional<List<ClassifyAiResponse.Result>> classify(Long userId, List<Transaction> transactions) {
+        return classify(userId, transactions, Set.of());
+    }
+
+    // ownTransferIds: 내 계좌끼리 옮긴 거래 ID (isOwnAccountTransfer로 보낸다)
+    public Optional<List<ClassifyAiResponse.Result>> classify(Long userId, List<Transaction> transactions,
+                                                              Set<Long> ownTransferIds) {
         List<ClassifyAiResponse.Result> results = new ArrayList<>(transactions.size());
         for (int from = 0; from < transactions.size(); from += MAX_BATCH) {
             List<Transaction> batch = transactions.subList(from, Math.min(from + MAX_BATCH, transactions.size()));
-            Optional<List<ClassifyAiResponse.Result>> batchResults = classifyBatch(userId, batch);
+            Optional<List<ClassifyAiResponse.Result>> batchResults = classifyBatch(userId, batch, ownTransferIds);
             if (batchResults.isEmpty()) {
                 return Optional.empty();
             }
@@ -77,13 +84,14 @@ public class ClassifyAiClient {
         return Optional.of(results);
     }
 
-    private Optional<List<ClassifyAiResponse.Result>> classifyBatch(Long userId, List<Transaction> batch) {
+    private Optional<List<ClassifyAiResponse.Result>> classifyBatch(Long userId, List<Transaction> batch,
+                                                                    Set<Long> ownTransferIds) {
         try {
             Accepted accepted = restClient.post()
                     .uri(URI.create(baseUrl() + CLASSIFY_PATH))
                     .contentType(MediaType.APPLICATION_JSON)
                     .headers(this::setToken)
-                    .body(ClassifyAiRequest.of(userId, batch))
+                    .body(ClassifyAiRequest.of(userId, batch, ownTransferIds))
                     .retrieve()
                     .body(Accepted.class);
             if (accepted == null || accepted.jobId() == null || !isRelativePath(accepted.statusUrl())) {

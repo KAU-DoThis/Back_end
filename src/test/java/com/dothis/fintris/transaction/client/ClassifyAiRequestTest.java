@@ -9,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,13 +31,13 @@ class ClassifyAiRequestTest {
                 .isCanceled(true)
                 .build();
 
-        JsonNode item = mapper.valueToTree(ClassifyAiRequest.of(1L, List.of(transaction))).path("transactions").get(0);
+        JsonNode item = mapper.valueToTree(ClassifyAiRequest.of(1L, List.of(transaction), Set.of(101L))).path("transactions").get(0);
 
         assertThat(item.path("transactionId").asLong()).isEqualTo(101L);
         assertThat(item.path("occurredAt").asString()).isEqualTo("2026-10-01T09:30:15+09:00");
         assertThat(item.path("direction").asString()).isEqualTo("OUT");
         assertThat(item.path("isCanceled").asBoolean()).isTrue();
-        assertThat(item.has("isOwnAccountTransfer")).isTrue();
+        assertThat(item.path("isOwnAccountTransfer").asBoolean()).isTrue();
         assertThat(item.path("accountType").isNull()).isTrue();
         assertThat(item.has("balanceAfter")).isFalse();
     }

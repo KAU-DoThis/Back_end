@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 // 동기화 뒤 아직 분류 안 된 거래를 AI로 분류하고, 물어볼 거래에는 맥락 질문을 만든다 (F-20·F-15)
@@ -38,7 +39,8 @@ public class TransactionClassifyService {
         if (targets.isEmpty()) {
             return;
         }
-        Optional<List<ClassifyAiResponse.Result>> results = classifyAiClient.classify(userId, targets);
+        Optional<List<ClassifyAiResponse.Result>> results = classifyAiClient.classify(userId, targets,
+                ownTransfers(userId, targets));
         if (results.isEmpty()) {
             return;
         }
@@ -48,6 +50,13 @@ public class TransactionClassifyService {
         for (ClassifyAiResponse.Result result : results.get()) {
             applyWithRetry(userId, result, categoryIds, blocksConfirmedAt);
         }
+    }
+
+    // 분류할 거래의 앞뒤 10분까지 보고 내 계좌끼리 옮긴 짝을 찾는다
+    private Set<Long> ownTransfers(Long userId, List<Transaction> targets) {
+        LocalDateTime from = targets.getFirst().getOccurredAt().minus(OwnTransferMatcher.WINDOW);
+        LocalDateTime to = targets.getLast().getOccurredAt().plus(OwnTransferMatcher.WINDOW);
+        return OwnTransferMatcher.match(targets, transactionRepository.findAllForTransferMatch(userId, from, to));
     }
 
     // 한 거래가 실패해도 나머지는 계속한다. 실패한 거래는 분류 전으로 남아 다음 동기화 때 다시 보낸다

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Set;
 
 // Spring → AI 서버 거래 분류 요청 (docs/BE_AI서버_연동명세.md 2절)
 // 잔액·카드번호·계좌번호·송금 메모는 서버 밖으로 내보내지 않는다
@@ -17,10 +18,15 @@ public record ClassifyAiRequest(Long userId, List<Item> transactions) {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     public static ClassifyAiRequest of(Long userId, List<Transaction> transactions) {
-        return new ClassifyAiRequest(userId, transactions.stream().map(ClassifyAiRequest::toItem).toList());
+        return of(userId, transactions, Set.of());
     }
 
-    private static Item toItem(Transaction transaction) {
+    public static ClassifyAiRequest of(Long userId, List<Transaction> transactions, Set<Long> ownTransferIds) {
+        return new ClassifyAiRequest(userId, transactions.stream()
+                .map(transaction -> toItem(transaction, ownTransferIds.contains(transaction.getId()))).toList());
+    }
+
+    private static Item toItem(Transaction transaction, boolean ownTransfer) {
         LinkedAccountType accountType = transaction.getLinkedAccount() == null
                 ? null : transaction.getLinkedAccount().getType();
         return new Item(
@@ -33,8 +39,7 @@ public record ClassifyAiRequest(Long userId, List<Item> transactions) {
                 transaction.getMerchantType(),
                 accountType,
                 transaction.isCanceled(),
-                // TODO: 본인 계좌 이동 판정(연동 계좌 간 같은 금액 출금·입금 짝 찾기)이 붙으면 채운다
-                false);
+                ownTransfer);
     }
 
     public record Item(

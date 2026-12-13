@@ -30,6 +30,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             """)
     List<Transaction> findUnclassified(@Param("userId") Long userId);
 
+    // 내 계좌 간 이체 짝 찾기용: 기간 안의 취소 안 된 거래 (계좌를 같이 읽는다)
+    @Query("""
+            select t from Transaction t left join fetch t.linkedAccount
+            where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt <= :to and t.isCanceled = false
+            """)
+    List<Transaction> findAllForTransferMatch(@Param("userId") Long userId,
+                                              @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     // 체크카드 중복 판정용. 은행·카드 구분이 필요해 계좌를 함께 가져온다
     @EntityGraph(attributePaths = "linkedAccount")
     @Query("""
