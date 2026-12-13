@@ -48,6 +48,7 @@ public class ContextRuleService {
         if (match == null) {
             throw GeneralException.of(ContextRuleErrorCode.CONTEXT_RULE_NO_MATCH);
         }
+        contextRuleRepository.lockUser(userId);
         boolean duplicate = contextRuleRepository.findAllByUser_IdAndQuestionType(userId, question.getType()).stream()
                 .anyMatch(rule -> match.equals(rule.getMatch()));
         if (duplicate) {

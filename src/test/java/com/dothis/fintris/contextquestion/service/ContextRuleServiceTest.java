@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +36,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -85,7 +87,7 @@ class ContextRuleServiceTest {
     }
 
     @Test
-    @DisplayName("답한 질문의 가맹점·시간대와 고른 답의 카테고리로 규칙을 만든다 (거래 카테고리가 나중에 바뀌어도)")
+    @DisplayName("사용자를 잠근 뒤 중복을 보고, 가맹점·시간대와 고른 답의 카테고리로 규칙을 만든다 (거래 카테고리가 나중에 바뀌어도)")
     void createCategoryRule() {
         Category shopping = Category.builder().code("SHOPPING").name("쇼핑/의류").categoryType(CategoryType.EXPENSE)
                 .displayOrder(8).build();
@@ -96,7 +98,10 @@ class ContextRuleServiceTest {
         ContextRuleResponse response = service.create(USER_ID, QUESTION_ID);
 
         ArgumentCaptor<ContextRule> saved = ArgumentCaptor.captor();
-        verify(contextRuleRepository).save(saved.capture());
+        InOrder inOrder = inOrder(contextRuleRepository);
+        inOrder.verify(contextRuleRepository).lockUser(USER_ID);
+        inOrder.verify(contextRuleRepository).findAllByUser_IdAndQuestionType(USER_ID, QuestionType.UNKNOWN_ITEM);
+        inOrder.verify(contextRuleRepository).save(saved.capture());
         assertThat(saved.getValue().getMatch()).isEqualTo(new RuleMatch("네이버페이", TimeSlot.EVENING, null));
         assertThat(saved.getValue().getTag()).isNull();
         assertThat(saved.getValue().getCategory().getCode()).isEqualTo("LIVING");
