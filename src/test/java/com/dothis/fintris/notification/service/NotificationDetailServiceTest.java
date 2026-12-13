@@ -1,12 +1,16 @@
 package com.dothis.fintris.notification.service;
 
 import com.dothis.fintris.block.entity.Block;
+import com.dothis.fintris.block.entity.BlockRule;
+import com.dothis.fintris.block.entity.BlockStatus;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
+import com.dothis.fintris.block.service.BlockStatusJudge;
 import com.dothis.fintris.block.service.BlockStatusService;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.notification.code.NotificationDetailErrorCode;
 import com.dothis.fintris.notification.dto.BurnRateDetailResponse;
+import com.dothis.fintris.notification.dto.FixedShortageDetailResponse;
 import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationType;
 import com.dothis.fintris.notification.repository.NotificationRepository;
@@ -16,6 +20,7 @@ import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
+import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +49,7 @@ class NotificationDetailServiceTest {
     @Mock TransactionRepository transactionRepository;
     @Mock BlockStatusService blockStatusService;
     @Mock SavingSuggestionService savingSuggestionService;
+    @Mock WaitingFundRepository waitingFundRepository;
     @InjectMocks NotificationDetailService service;
 
     private User user() {
@@ -59,7 +65,7 @@ class NotificationDetailServiceTest {
     }
 
     @Test
-    @DisplayName("소진 속도가 아닌 알림은 상세가 없다")
+    @DisplayName("소진 속도·고정지출 부족이 아닌 알림은 상세가 없다")
     void noDetailForOtherTypes() {
         given(NotificationType.REPORT, null);
 
@@ -67,6 +73,34 @@ class NotificationDetailServiceTest {
                 .isInstanceOf(GeneralException.class)
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(NotificationDetailErrorCode.NOTIFICATION_NO_DETAIL);
+    }
+
+    @Test
+    @DisplayName("고정지출 부족이면 모자란 금액과, 잔액이 가장 많은 사용형 블록에서 옮기자는 제안을 준다")
+    void fixedShortage() {
+        given(NotificationType.FIXED_SHORTAGE, 3L);
+        User user = user();
+        LocalDate payDate = LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(2);
+        Block rent = Block.builder().id(3L).user(user).type(BlockType.FIXED).name("월세").balance(508_000L)
+                .rule(new BlockRule(null, null, null, payDate.getDayOfMonth(), 550_000L, null, null)).build();
+        Block living = Block.builder().id(1L).user(user).type(BlockType.SPENDING).name("생활비").balance(30_000L).build();
+        Block food = Block.builder().id(2L).user(user).type(BlockType.SPENDING).name("식비").balance(200_000L).build();
+        Block trip = Block.builder().id(4L).user(user).type(BlockType.GOAL).name("여행").balance(900_000L).build();
+        when(blockRepository.findByIdAndDeletedAtIsNull(3L)).thenReturn(Optional.of(rent));
+        when(blockRepository.findAllByUser_IdAndDeletedAtIsNullOrderByDisplayOrderAsc(USER_ID))
+                .thenReturn(List.of(living, rent, food, trip));
+        when(blockStatusService.judge(rent)).thenReturn(
+                new BlockStatusJudge.Judgement(BlockStatus.DANGER, "납부액 부족", "42,000원이 모자라요."));
+        when(waitingFundRepository.sumAmountByUserId(USER_ID)).thenReturn(10_000L);
+
+        FixedShortageDetailResponse detail = (FixedShortageDetailResponse) service.getDetail(USER_ID, 301L);
+
+        assertThat(detail.shortage()).isEqualTo(42_000L);
+        assertThat(detail.payDate()).isEqualTo(payDate);
+        assertThat(detail.daysLeft()).isEqualTo(2);
+        assertThat(detail.suggestedTransfer())
+                .isEqualTo(new FixedShortageDetailResponse.SuggestedTransfer(2L, "식비", 3L, 42_000L));
+        assertThat(detail.actions()).containsExactly("FILL_FROM_OTHER", "ALLOCATE_WAITING_FUND");
     }
 
     @Test
@@ -95,7 +129,7 @@ class NotificationDetailServiceTest {
                         new SavingSuggestionListResponse.CategoryItem(2L, "DELIVERY_DINING", "배달/외식"),
                         null, null, null, 0, null, 0, null)), List.of()));
 
-        BurnRateDetailResponse detail = service.getDetail(USER_ID, 301L);
+        BurnRateDetailResponse detail = (BurnRateDetailResponse) service.getDetail(USER_ID, 301L);
 
         assertThat(detail.savingSuggestionId()).isEqualTo(21L);
         assertThat(detail.actions()).containsExactly("FILL_FROM_OTHER", "CREATE_SAVING_GOAL");
@@ -103,7 +137,7 @@ class NotificationDetailServiceTest {
 
         when(savingSuggestionService.getSuggestions(USER_ID)).thenReturn(new SavingSuggestionListResponse(List.of(), List.of()));
 
-        BurnRateDetailResponse noSuggestion = service.getDetail(USER_ID, 301L);
+        BurnRateDetailResponse noSuggestion = (BurnRateDetailResponse) service.getDetail(USER_ID, 301L);
 
         assertThat(noSuggestion.savingSuggestionId()).isNull();
         assertThat(noSuggestion.actions()).containsExactly("FILL_FROM_OTHER");

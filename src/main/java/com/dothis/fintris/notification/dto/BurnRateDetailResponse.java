@@ -33,7 +33,7 @@ public record BurnRateDetailResponse(
                 + "많이 더 쓴 카테고리 순으로 이번 달 절약 후보가 있는 첫 번째. 없으면 null", example = "21")
         Long savingSuggestionId,
         @Schema(example = "2026-10-14T09:00:00") LocalDateTime calculatedAt
-) {
+) implements NotificationDetailResponse {
 
     public record Block(
             @Schema(example = "1") Long blockId,
