@@ -3,6 +3,8 @@ package com.dothis.fintris.transaction.service;
 import com.dothis.fintris.account.code.AccountErrorCode;
 import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
+import com.dothis.fintris.block.entity.BlockTransfer;
+import com.dothis.fintris.block.repository.BlockTransferRepository;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.repository.CategoryRepository;
 import com.dothis.fintris.contextquestion.entity.ContextQuestion;
@@ -16,6 +18,7 @@ import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.code.TransactionErrorCode;
 import com.dothis.fintris.transaction.dto.TransactionListFilter;
 import com.dothis.fintris.transaction.dto.TransactionListResponse;
+import com.dothis.fintris.transaction.dto.TransactionListResponse.Allocation;
 import com.dothis.fintris.transaction.dto.TransactionListResponse.Counts;
 import com.dothis.fintris.transaction.dto.TransactionListResponse.Day;
 import com.dothis.fintris.transaction.dto.TransactionListResponse.Item;
@@ -43,9 +46,13 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -55,6 +62,7 @@ import java.util.stream.Collectors;
 public class TransactionService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    static final String ALLOCATION_NOTE = "앱 안에서만 나눈 돈이라 쓴 돈에 안 잡혀요";
 
     private final TransactionRepository transactionRepository;
     private final LinkedAccountRepository linkedAccountRepository;
@@ -63,6 +71,7 @@ public class TransactionService {
     private final ContextQuestionRepository contextQuestionRepository;
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
     private final DutchPayRecalculator dutchPayRecalculator;
+    private final BlockTransferRepository blockTransferRepository;
 
     public TransactionResponse getTransaction(Long userId, Long transactionId) {
         return withDutchPay(ownedTransaction(userId, transactionId));
@@ -145,7 +154,13 @@ public class TransactionService {
 
         Slice<Transaction> slice = transactionRepository.findPage(userId, from, to, linkedAccountId, blockId, status,
                 PageRequest.of(page, size));
-        List<Day> days = groupByDay(userId, slice.getContent(), linkedAccountId, blockId, status);
+        Map<LocalDate, List<Item>> itemsByDate = transactionItems(slice.getContent());
+        // 배분 기록은 앱 안에서만 나눈 돈이라 계좌·확인 필요 조건으로 볼 때는 넣지 않는다
+        if (linkedAccountId == null && status == null) {
+            addAllocations(userId, blockId, itemsByDate,
+                    allocationRange(userId, target, from, to, blockId, slice, page, size));
+        }
+        List<Day> days = toDays(userId, itemsByDate, linkedAccountId, blockId, status);
 
         return new TransactionListResponse(summary, pendingQuestion(userId, today), counts, days, slice.hasNext());
     }
@@ -169,30 +184,76 @@ public class TransactionService {
         return account;
     }
 
-    // 페이지에 담긴 거래를 최신 날짜부터 묶는다. 합계는 페이지가 아니라 그날 전체 기준이다
-    private List<Day> groupByDay(Long userId, List<Transaction> transactions, Long linkedAccountId, Long blockId,
-                                 TransactionStatus status) {
+    // 페이지에 담긴 거래를 날짜별로 묶는다
+    private Map<LocalDate, List<Item>> transactionItems(List<Transaction> transactions) {
+        Map<LocalDate, List<Item>> itemsByDate = new LinkedHashMap<>();
         if (transactions.isEmpty()) {
-            return List.of();
+            return itemsByDate;
         }
         Map<Long, DutchPayTransaction> dutchPayLinks = dutchPayTransactionRepository
                 .findAllByTransaction_IdIn(transactions.stream().map(Transaction::getId).toList()).stream()
                 .collect(Collectors.toMap(link -> link.getTransaction().getId(), Function.identity()));
-        Map<LocalDate, List<Item>> itemsByDate = new LinkedHashMap<>();
         for (Transaction transaction : transactions) {
             itemsByDate.computeIfAbsent(transaction.getOccurredAt().toLocalDate(), date -> new ArrayList<>())
                     .add(Item.of(TransactionResponse.from(transaction, dutchPayLinks.get(transaction.getId()))));
         }
+        return itemsByDate;
+    }
 
-        // 최신순이라 마지막 거래가 가장 이른 날짜다
-        LocalDate earliest = transactions.getLast().getOccurredAt().toLocalDate();
-        LocalDate latest = transactions.getFirst().getOccurredAt().toLocalDate();
-        Map<LocalDate, Long> totals = transactionRepository.sumByDay(userId, earliest.atStartOfDay(),
-                        latest.plusDays(1).atStartOfDay(), linkedAccountId, blockId, status).stream()
+    // 배분 기록을 넣을 날짜 범위 (start 이상, end 이하). 같은 날이 두 페이지에 걸쳐도 한 페이지에만 넣도록
+    // 이 페이지는 "앞 페이지 마지막 거래 날짜(첫 페이지는 달 끝)"부터 "이 페이지 마지막 거래 다음 날(마지막 페이지는 달 시작)"까지 맡는다
+    private DateRange allocationRange(Long userId, YearMonth target, LocalDateTime from, LocalDateTime to, Long blockId,
+                                      Slice<Transaction> slice, int page, int size) {
+        List<Transaction> transactions = slice.getContent();
+        if (page > 0 && transactions.isEmpty()) {
+            return null;
+        }
+        LocalDate end = target.atEndOfMonth();
+        if (page > 0) {
+            List<Transaction> previous = transactionRepository.findPage(userId, from, to, null, blockId, null,
+                    PageRequest.of(page * size - 1, 1)).getContent();
+            if (previous.isEmpty()) {
+                return null;
+            }
+            end = previous.getFirst().getOccurredAt().toLocalDate();
+        }
+        LocalDate start = slice.hasNext()
+                ? transactions.getLast().getOccurredAt().toLocalDate().plusDays(1)
+                : target.atDay(1);
+        return start.isAfter(end) ? null : new DateRange(start, end);
+    }
+
+    private record DateRange(LocalDate start, LocalDate end) {
+    }
+
+    // 그날 나눌 돈을 블록에 나눈 기록을 하루 한 항목으로 그날 거래 뒤에 넣는다
+    private void addAllocations(Long userId, Long blockId, Map<LocalDate, List<Item>> itemsByDate, DateRange range) {
+        if (range == null) {
+            return;
+        }
+        Map<LocalDate, Set<Long>> blocksByDate = new TreeMap<>();
+        for (BlockTransfer transfer : blockTransferRepository.findAllocations(userId, range.start().atStartOfDay(),
+                range.end().plusDays(1).atStartOfDay(), blockId)) {
+            blocksByDate.computeIfAbsent(transfer.getCreatedAt().toLocalDate(), date -> new HashSet<>())
+                    .add(transfer.getToBlock().getId());
+        }
+        blocksByDate.forEach((date, blocks) -> itemsByDate.computeIfAbsent(date, d -> new ArrayList<>())
+                .add(Item.of(new Allocation("%d월 블록 배분".formatted(date.getMonthValue()), blocks.size(),
+                        ALLOCATION_NOTE))));
+    }
+
+    // 최신 날짜부터. 합계는 페이지가 아니라 그날 전체 기준이다
+    private List<Day> toDays(Long userId, Map<LocalDate, List<Item>> itemsByDate, Long linkedAccountId, Long blockId,
+                             TransactionStatus status) {
+        if (itemsByDate.isEmpty()) {
+            return List.of();
+        }
+        List<LocalDate> dates = itemsByDate.keySet().stream().sorted(Comparator.reverseOrder()).toList();
+        Map<LocalDate, Long> totals = transactionRepository.sumByDay(userId, dates.getLast().atStartOfDay(),
+                        dates.getFirst().plusDays(1).atStartOfDay(), linkedAccountId, blockId, status).stream()
                 .collect(Collectors.toMap(DayTotal::date, DayTotal::total));
-
-        return itemsByDate.entrySet().stream()
-                .map(entry -> new Day(entry.getKey(), totals.getOrDefault(entry.getKey(), 0L), entry.getValue()))
+        return dates.stream()
+                .map(date -> new Day(date, totals.getOrDefault(date, 0L), itemsByDate.get(date)))
                 .toList();
     }
 }

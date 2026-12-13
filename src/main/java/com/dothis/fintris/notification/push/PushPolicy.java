@@ -56,7 +56,7 @@ public final class PushPolicy {
     static boolean typeEnabled(NotificationType type, NotificationSetting setting) {
         return switch (type) {
             case CONTEXT_QUESTION -> setting.isContextEnabled();
-            case BURN_RATE -> setting.isBurnRateEnabled();
+            case BURN_RATE, MONTH_END_SHORTAGE -> setting.isBurnRateEnabled();
             case FIXED_SHORTAGE -> setting.isFixedShortageEnabled();
             case GOAL_BEHIND -> setting.isGoalBehindEnabled();
             case SAVING_CONFIRMED, GOAL_ACHIEVED, GOAL_EXPIRED, REPORT -> setting.isSavingReportEnabled();

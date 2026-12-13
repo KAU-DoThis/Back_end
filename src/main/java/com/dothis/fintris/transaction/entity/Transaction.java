@@ -146,6 +146,30 @@ public class Transaction extends BaseEntity {
         this.classifiedBy = ClassifiedBy.USER;
     }
 
+    // AI 자동 분류 결과 (F-20). 카테고리를 못 정했으면 null로 두고, 소비 제외면 제외로 바꾼다
+    // 사용자·규칙이 정한 분류는 덮어쓰지 않도록 부르는 쪽이 classifiedBy가 비어 있을 때만 부른다
+    public void classifyAuto(Category category, BigDecimal confidence, TransactionStatus status, boolean excluded) {
+        this.category = category;
+        this.confidence = confidence;
+        this.classifiedBy = ClassifiedBy.AUTO;
+        // 빠른 입력 임시 거래(PROVISIONAL)는 실제 거래와 맞춰질 때까지 상태를 그대로 둔다
+        if (this.status != TransactionStatus.PROVISIONAL && status != null) {
+            this.status = status;
+        }
+        if (excluded) {
+            this.excluded = true;
+        }
+    }
+
+    // 저장된 "묻지 않기" 규칙의 답으로 분류한다 (F-15)
+    public void applyRule(Category category) {
+        this.category = category;
+        this.classifiedBy = ClassifiedBy.RULE;
+        if (this.status == TransactionStatus.NEEDS_REVIEW) {
+            this.status = TransactionStatus.CONFIRMED;
+        }
+    }
+
     // 확인 필요 거래를 사용자가 맞다고 확인했다
     public void confirmReview() {
         this.status = TransactionStatus.CONFIRMED;

@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 // "다음부터 묻지 않기" 규칙 저장·목록·삭제 (F-15)
-// TODO: 질문을 만드는 곳(AI 분류 연동)이 붙으면 맞는 규칙이 있을 때 질문 대신 규칙의 답을 바로 적용한다
+// 맞는 규칙이 있으면 질문을 만드는 쪽(ContextQuestionIssuer)이 질문 대신 규칙의 답을 바로 적용한다
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)

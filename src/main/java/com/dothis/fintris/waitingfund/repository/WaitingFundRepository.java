@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,4 +21,8 @@ public interface WaitingFundRepository extends JpaRepository<WaitingFund, Long> 
     // 불변식 확인용: 블록 잔액 합 + 대기 자금 합 = 실제 잔액
     @Query("select coalesce(sum(w.amount), 0) from WaitingFund w where w.user.id = :userId")
     long sumAmountByUserId(@Param("userId") Long userId);
+
+    // 입금 알림용: 최근에 생긴 출처별 나눌 돈
+    List<WaitingFund> findAllByUser_IdAndSourceAndCreatedAtGreaterThanEqual(Long userId, WaitingFundSource source,
+                                                                           LocalDateTime since);
 }

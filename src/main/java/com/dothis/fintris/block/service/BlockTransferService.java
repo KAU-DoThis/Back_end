@@ -12,6 +12,7 @@ import com.dothis.fintris.block.repository.BlockTransferRepository;
 import com.dothis.fintris.block.simulation.BlockSimulationService;
 import com.dothis.fintris.block.simulation.SimulateRequest;
 import com.dothis.fintris.global.exception.GeneralException;
+import com.dothis.fintris.notification.service.GoalDetector;
 import com.dothis.fintris.home.service.DailyGuideCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ public class BlockTransferService {
     private final BlockRepository blockRepository;
     private final BlockTransferRepository blockTransferRepository;
     private final BlockStatusService blockStatusService;
+    private final GoalDetector goalDetector;
 
     @Transactional
     public TransferResponse transfer(Long userId, TransferRequest request) {
@@ -60,6 +62,7 @@ public class BlockTransferService {
 
         from.withdraw(request.amount());
         to.deposit(request.amount());
+        goalDetector.checkAchieved(to);
         BlockTransfer transfer = blockTransferRepository.save(BlockTransfer.builder()
                 .fromBlock(from)
                 .toBlock(to)

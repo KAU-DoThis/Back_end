@@ -45,7 +45,7 @@ public record SpendingAnalysisResponse(
     ) {
     }
 
-    // TODO: excludedNote는 맥락 질문(F-15) 태그가 붙으면 채운다. explanation은 지금은 문장 틀이다
+    // excludedNote: 야근으로 답해 절약 후보에서 뺀 거래가 있으면 채운다. explanation은 문장 틀이다
     public record BiggestIncrease(
             @Schema(example = "2") Long categoryId,
             @Schema(example = "배달/외식") String name,

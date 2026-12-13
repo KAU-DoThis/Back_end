@@ -4,6 +4,11 @@ import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.notification.service.BurnRateDetector;
+import com.dothis.fintris.notification.service.FixedShortageDetector;
+import com.dothis.fintris.notification.service.GoalDetector;
+import com.dothis.fintris.notification.service.IncomeNotifier;
+import com.dothis.fintris.notification.service.MonthEndShortageDetector;
+import com.dothis.fintris.notification.service.OverAllocationDetector;
 import com.dothis.fintris.transaction.dto.SyncStartResponse;
 import com.dothis.fintris.transaction.dto.SyncStatus;
 import com.dothis.fintris.transaction.dto.SyncStatusResponse;
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.task.TaskExecutor;
@@ -25,6 +31,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,6 +45,12 @@ class ManualSyncServiceTest {
     @Mock LinkedAccountRepository linkedAccountRepository;
     @Mock TransactionSyncService transactionSyncService;
     @Mock BurnRateDetector burnRateDetector;
+    @Mock TransactionClassifyService transactionClassifyService;
+    @Mock FixedShortageDetector fixedShortageDetector;
+    @Mock GoalDetector goalDetector;
+    @Mock MonthEndShortageDetector monthEndShortageDetector;
+    @Mock OverAllocationDetector overAllocationDetector;
+    @Mock IncomeNotifier incomeNotifier;
 
     private final SyncStateRegistry registry = new SyncStateRegistry();
     private final List<Runnable> queued = new ArrayList<>();
@@ -49,7 +62,8 @@ class ManualSyncServiceTest {
     @BeforeEach
     void setUp() {
         service = new ManualSyncService(linkedAccountRepository, transactionSyncService, registry, queueingExecutor,
-                burnRateDetector);
+                burnRateDetector, transactionClassifyService, fixedShortageDetector, goalDetector,
+                monthEndShortageDetector, overAllocationDetector, incomeNotifier);
     }
 
     private LinkedAccount bank(LocalDateTime lastSyncedAt) {
@@ -148,7 +162,8 @@ class ManualSyncServiceTest {
         givenAccounts(bank(null));
         RuntimeException rejected = new java.util.concurrent.RejectedExecutionException("full");
         service = new ManualSyncService(linkedAccountRepository, transactionSyncService, registry,
-                task -> { throw rejected; }, burnRateDetector);
+                task -> { throw rejected; }, burnRateDetector, transactionClassifyService, fixedShortageDetector,
+                goalDetector, monthEndShortageDetector, overAllocationDetector, incomeNotifier);
 
         assertThatThrownBy(() -> service.start(USER_ID)).isSameAs(rejected);
         assertThat(registry.get(USER_ID).status()).isEqualTo(SyncStatus.FAILED);
@@ -175,6 +190,27 @@ class ManualSyncServiceTest {
         service.runScheduled(USER_ID);
 
         verify(transactionSyncService).syncUser(USER_ID);
+        assertThat(registry.get(USER_ID).status()).isEqualTo(SyncStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("동기화 뒤 새 거래를 분류하고, 분류가 실패해도 소진 속도 감지는 이어 간다")
+    void classifiesBeforeDetectingBurnRate() {
+        when(transactionSyncService.syncUser(USER_ID)).thenReturn(new SyncSummary(1, 0));
+        doThrow(new IllegalStateException("ai")).when(transactionClassifyService).classifyNew(USER_ID);
+
+        service.runScheduled(USER_ID);
+
+        InOrder order = inOrder(transactionSyncService, transactionClassifyService, incomeNotifier, burnRateDetector,
+                fixedShortageDetector, goalDetector, monthEndShortageDetector, overAllocationDetector);
+        order.verify(transactionSyncService).syncUser(USER_ID);
+        order.verify(transactionClassifyService).classifyNew(USER_ID);
+        order.verify(incomeNotifier).notifyNew(USER_ID);
+        order.verify(burnRateDetector).detect(USER_ID);
+        order.verify(fixedShortageDetector).detect(USER_ID);
+        order.verify(goalDetector).detect(USER_ID);
+        order.verify(monthEndShortageDetector).detect(USER_ID);
+        order.verify(overAllocationDetector).detect(USER_ID);
         assertThat(registry.get(USER_ID).status()).isEqualTo(SyncStatus.DONE);
     }
 

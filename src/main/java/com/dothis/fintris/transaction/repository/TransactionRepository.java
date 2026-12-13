@@ -22,6 +22,22 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     // 카드 취소는 같은 키의 기존 거래를 고쳐야 해서 키가 아니라 거래를 가져온다
     List<Transaction> findAllByUser_IdAndExternalKeyIn(Long userId, Collection<String> keys);
 
+    // AI 분류를 아직 안 거친 거래. 계좌 종류를 분류 요청에 넣으므로 같이 읽는다
+    @Query("""
+            select t from Transaction t left join fetch t.linkedAccount
+            where t.user.id = :userId and t.classifiedBy is null
+            order by t.occurredAt asc, t.id asc
+            """)
+    List<Transaction> findUnclassified(@Param("userId") Long userId);
+
+    // 내 계좌 간 이체 짝 찾기용: 기간 안의 취소 안 된 거래 (계좌를 같이 읽는다)
+    @Query("""
+            select t from Transaction t left join fetch t.linkedAccount
+            where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt <= :to and t.isCanceled = false
+            """)
+    List<Transaction> findAllForTransferMatch(@Param("userId") Long userId,
+                                              @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     // 체크카드 중복 판정용. 은행·카드 구분이 필요해 계좌를 함께 가져온다
     @EntityGraph(attributePaths = "linkedAccount")
     @Query("""
@@ -107,7 +123,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     // 취소된 거래는 빼고, 소비 제외 거래는 쓴 돈에서만 뺀다
     // v5에서는 입금도 소비 제외라 들어온 돈은 excluded 대신 본인 계좌 이동(SELF_TRANSFER)만 뺀다
-    // TODO: 본인 계좌 이동 입금은 분류 전엔 카테고리가 없다. BE 판정(연동 계좌 간 같은 금액 출금·입금 짝 찾기)이 붙으면 함께 뺀다
+    // 본인 계좌 이동 입금은 분류 전엔 카테고리가 없다. 분류 때 isOwnAccountTransfer로 보내 SELF_TRANSFER가 되면 빠진다
     // 더치페이(N-06): 거래 하나하나는 통장 금액 그대로 두고, 합계는 결제의 내 몫만 쓴 돈으로 세고 받은 돈은 들어온 돈에서 뺀다
     @Query("""
             select new com.dothis.fintris.transaction.repository.TransactionTotals(

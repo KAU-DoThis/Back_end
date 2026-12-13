@@ -24,6 +24,8 @@ public interface ContextQuestionRepository extends JpaRepository<ContextQuestion
     @Query("select q from ContextQuestion q where q.id = :id")
     Optional<ContextQuestion> findByIdForUpdate(@Param("id") Long id);
 
+    boolean existsByTransaction_Id(Long transactionId);
+
     // 아직 답할 수 있는(만든 지 7일 안 된) 질문 중 가장 최근 거래의 것
     @EntityGraph(attributePaths = {"transaction"})
     Optional<ContextQuestion> findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
