@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -65,7 +66,10 @@ public class CoachAiClient {
     public CoachAiClient(AiProperties aiProperties, RestClient.Builder restClientBuilder) {
         this(aiProperties, restClientBuilder.clone()
                 .requestFactory(ClientHttpRequestFactoryBuilder.detect()
-                        .build(HttpClientSettings.defaults().withTimeouts(CONNECT_TIMEOUT, READ_TIMEOUT)))
+                        // 리다이렉트로 내부 토큰이 다른 호스트에 가지 않도록 따라가지 않는다 (3xx는 실패로 처리)
+                        .build(HttpClientSettings.defaults()
+                                .withTimeouts(CONNECT_TIMEOUT, READ_TIMEOUT)
+                                .withRedirects(HttpRedirects.DONT_FOLLOW)))
                 .build(), SYSTEM_TICKER, task -> Thread.ofVirtual().name("coach-ai-cancel").start(task));
     }
 
@@ -109,7 +113,12 @@ public class CoachAiClient {
                 log.warn("초불이 AI 응답 시간 초과. userId={}, jobId={}", userId, accepted.jobId());
                 return giveUp(accepted);
             }
-            ticker.sleep(interval);
+            try {
+                ticker.sleep(interval);
+            } catch (InterruptedException e) {
+                giveUp(accepted);
+                throw e;
+            }
 
             CoachAiJob.Snapshot snapshot;
             try {

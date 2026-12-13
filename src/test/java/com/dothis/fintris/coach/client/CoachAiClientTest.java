@@ -34,6 +34,7 @@ class CoachAiClientTest {
     private CoachAiClient client;
     private final List<Duration> sleeps = new ArrayList<>();
     private long now;
+    private boolean interruptOnSleep;
 
     // 기다린 만큼 시간이 흐르는 가짜 시계. 요청이 오래 걸리는 경우는 now를 직접 늘린다
     private final CoachAiClient.Ticker ticker = new CoachAiClient.Ticker() {
@@ -43,7 +44,10 @@ class CoachAiClientTest {
         }
 
         @Override
-        public void sleep(Duration duration) {
+        public void sleep(Duration duration) throws InterruptedException {
+            if (interruptOnSleep) {
+                throw new InterruptedException();
+            }
             sleeps.add(duration);
             now += duration.toNanos();
         }
@@ -152,6 +156,28 @@ class CoachAiClientTest {
         expectCancel();
 
         assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 상태_조회가_리다이렉트되면_따라가지_않고_Job을_취소한다() {
+        expectAccepted();
+        server.expect(requestTo(BASE + STATUS_PATH))
+                .andRespond(withStatus(HttpStatus.FOUND).location(java.net.URI.create("https://evil.test/jobs/job-1")));
+        expectCancel();
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 기다리다_인터럽트되면_Job을_취소하고_인터럽트_상태를_남긴다() {
+        expectAccepted();
+        expectCancel();
+        interruptOnSleep = true;
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        assertThat(Thread.interrupted()).isTrue();
         server.verify();
     }
 
