@@ -62,9 +62,12 @@ class AuthServiceWithdrawTest {
         User user = user(AuthProvider.EMAIL, "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
 
+        when(self.getObject()).thenReturn(service);
+
         assertThatThrownBy(() -> service.withdraw(1L, null))
                 .isInstanceOfSatisfying(GeneralException.class,
                         e -> assertThat(e.getCode()).isEqualTo(AuthErrorCode.AUTH_INVALID_CREDENTIALS));
+        assertThat(user.getFailedLoginCount()).isEqualTo(1);
         verifyNoInteractions(linkedAccountService);
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
         assertThat(user.getDeletedAt()).isNull();

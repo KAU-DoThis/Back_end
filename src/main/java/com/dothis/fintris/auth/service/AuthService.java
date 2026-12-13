@@ -149,7 +149,8 @@ public class AuthService {
         refreshTokenRepository.deleteByToken(hash(refreshToken));
     }
 
-    @Transactional
+    // 실패 횟수 기록이 예외로 롤백되지 않도록 GeneralException은 롤백에서 제외한다
+    @Transactional(noRollbackFor = GeneralException.class)
     public void changePassword(Long userId, PasswordChangeRequest request) {
         User user = userRepository.findById(userId)
                 .filter(u -> u.getDeletedAt() == null)
@@ -157,25 +158,41 @@ public class AuthService {
         if (user.getAuthProvider() != AuthProvider.EMAIL) {
             throw GeneralException.of(AuthErrorCode.AUTH_SOCIAL_USER_NO_PASSWORD);
         }
-        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+        checkPassword(user, request.currentPassword());
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        // 다른 기기(탈취됐을 수 있는 토큰 포함) 로그인을 끊는다. 이 기기도 액세스 토큰이 만료되면 다시 로그인한다
+        refreshTokenRepository.deleteAllByUserId(userId);
+    }
+
+    // 탈퇴 전 확인. 실패 횟수를 남겨야 해서 트랜잭션 안에서 하고, GeneralException은 롤백에서 제외한다
+    @Transactional(noRollbackFor = GeneralException.class)
+    public void checkWithdrawPassword(Long userId, WithdrawRequest request) {
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        if (user.getAuthProvider() == AuthProvider.EMAIL) {
+            checkPassword(user, request == null ? null : request.password());
+        }
+    }
+
+    // 로그인과 같은 실패 횟수·잠금을 쓴다. 액세스 토큰만 가진 사람이 비밀번호를 계속 시도하지 못하게 한다
+    private void checkPassword(User user, String rawPassword) {
+        LocalDateTime now = LocalDateTime.now();
+        if (user.isLocked(now)) {
+            throw GeneralException.of(AuthErrorCode.AUTH_ACCOUNT_LOCKED);
+        }
+        if (rawPassword == null || !passwordEncoder.matches(rawPassword, user.getPassword())) {
+            user.recordLoginFailure(now, MAX_LOGIN_FAILURES, LOCK_MINUTES);
             throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
         }
-        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        user.clearLoginFailures();
     }
 
     // CODEF 해제 동안 DB 트랜잭션을 잡고 있지 않도록 확인·해제는 트랜잭션 밖에서 하고 마지막 기록만 트랜잭션으로 묶는다
     // 거래·블록 등 데이터는 30일 뒤 지운다 (API 명세 v4 1장)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void withdraw(Long userId, WithdrawRequest request) {
-        User user = userRepository.findById(userId)
-                .filter(u -> u.getDeletedAt() == null)
-                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
-        if (user.getAuthProvider() == AuthProvider.EMAIL) {
-            String password = request == null ? null : request.password();
-            if (password == null || !passwordEncoder.matches(password, user.getPassword())) {
-                throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
-            }
-        }
+        self.getObject().checkWithdrawPassword(userId, request);
         linkedAccountService.unlinkAll(userId);
         self.getObject().completeWithdraw(userId);
     }
