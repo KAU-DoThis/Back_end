@@ -12,7 +12,8 @@ import java.util.Map;
 // API 명세 v4 9장 알림함. 하루가 두 페이지에 걸치면 FE가 같은 label끼리 이어 붙인다
 @Schema(description = "알림함")
 public record NotificationListResponse(
-        @Schema(description = "탭별 읽지 않은 알림 수 (WARNING·QUESTION·NEWS)", example = "{\"WARNING\": 2, \"QUESTION\": 1, \"NEWS\": 0}")
+        @Schema(description = "탭별 읽지 않은 알림 수. ALL은 합계로 홈의 unreadNotificationCount와 같다",
+                example = "{\"ALL\": 3, \"WARNING\": 2, \"QUESTION\": 1, \"NEWS\": 0}")
         Map<NotificationCategory, Long> counts,
         @Schema(description = "최신순. 오늘 · 이번 주 · 이전") List<Group> groups,
         @Schema(description = "이 기간이 지난 알림은 지운다", example = "30") int retentionDays,

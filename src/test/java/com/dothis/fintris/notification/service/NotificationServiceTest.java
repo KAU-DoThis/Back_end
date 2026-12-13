@@ -74,7 +74,7 @@ class NotificationServiceTest {
         assertThat(response.counts()).containsEntry(NotificationCategory.WARNING, 2L)
                 .containsEntry(NotificationCategory.QUESTION, 1L)
                 .containsEntry(NotificationCategory.NEWS, 0L)
-                .doesNotContainKey(NotificationCategory.ALL);
+                .containsEntry(NotificationCategory.ALL, 3L);
         NotificationListResponse.Item item = response.groups().getFirst().items().getFirst();
         assertThat(response.groups().getFirst().label()).isEqualTo("오늘");
         assertThat(item.badge()).isEqualTo("확인 필요");

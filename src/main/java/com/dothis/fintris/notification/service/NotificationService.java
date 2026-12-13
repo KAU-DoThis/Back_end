@@ -57,13 +57,15 @@ public class NotificationService {
         Slice<Notification> slice = notificationRepository.findByUser_IdAndTypeInOrderByCreatedAtDescIdDesc(
                 userId, typesOf(category), PageRequest.of(page, size));
 
+        // ALL은 분류별 합계라 홈의 unreadNotificationCount와 같다
         Map<NotificationCategory, Long> counts = new EnumMap<>(NotificationCategory.class);
         for (NotificationCategory each : NotificationCategory.values()) {
-            if (each != NotificationCategory.ALL) {
-                counts.put(each, 0L);
-            }
+            counts.put(each, 0L);
         }
-        notificationRepository.findUnreadTypes(userId).forEach(type -> counts.merge(type.getCategory(), 1L, Long::sum));
+        notificationRepository.findUnreadTypes(userId).forEach(type -> {
+            counts.merge(type.getCategory(), 1L, Long::sum);
+            counts.merge(NotificationCategory.ALL, 1L, Long::sum);
+        });
 
         LocalDate today = LocalDate.now(KST);
         Map<String, List<Item>> grouped = new LinkedHashMap<>();
