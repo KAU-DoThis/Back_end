@@ -560,7 +560,7 @@ v3와 같다. 확인 필요 처리 `action`: `KEEP`(유지) · `DELETE`(삭제, 
       "today": { "available": 52700, "spent": 12300, "remaining": 40400 },
       "burn": {
         "paceDiffRate": 17,
-        "paceLabel": "계획보다 17% 빠름",
+        "paceLabel": "계획보다 17% 더 쓰는 중",
         "actualSpent": 550000,
         "series": [ { "date": "2026-10-01", "planned": 48400, "actual": 51000 }, { "date": "2026-10-14", "planned": 677400, "actual": 550000 } ],
         "expectedDepletionDate": "2026-10-28"

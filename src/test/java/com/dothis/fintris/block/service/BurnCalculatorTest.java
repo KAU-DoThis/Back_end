@@ -25,7 +25,7 @@ class BurnCalculatorTest {
     }
 
     @Test
-    @DisplayName("계획보다 빨리 쓰면 양수 비율·'빠름'이고, 지금 속도로 잔액이 바닥나는 날을 알려준다")
+    @DisplayName("계획보다 빨리 쓰면 양수 비율·'더 쓰는 중'이고, 지금 속도로 잔액이 바닥나는 날을 알려준다")
     void faster() {
         BlockDetailResponse.Burn burn = BurnCalculator.calculate(1_500_000L, START, END, TODAY, 900_000L, everyDay(60_000, 10));
 
@@ -33,17 +33,17 @@ class BurnCalculatorTest {
         assertThat(burn.series()).hasSize(10);
         assertThat(burn.series().getLast()).isEqualTo(new BlockDetailResponse.BurnPoint(TODAY, 500_000L, 600_000L));
         assertThat(burn.paceDiffRate()).isEqualTo(20);
-        assertThat(burn.paceLabel()).isEqualTo("계획보다 20% 빠름");
+        assertThat(burn.paceLabel()).isEqualTo("계획보다 20% 더 쓰는 중");
         assertThat(burn.expectedDepletionDate()).isEqualTo(LocalDate.of(2026, 11, 25));
     }
 
     @Test
-    @DisplayName("계획보다 천천히 쓰면 음수 비율·'느림'이고, 기간 안에 안 바닥나면 예상 소진일은 null")
+    @DisplayName("계획보다 천천히 쓰면 음수 비율·'아끼는 중'이고, 기간 안에 안 바닥나면 예상 소진일은 null")
     void slower() {
         BlockDetailResponse.Burn burn = BurnCalculator.calculate(1_500_000L, START, END, TODAY, 1_200_000L, everyDay(30_000, 10));
 
         assertThat(burn.paceDiffRate()).isEqualTo(-40);
-        assertThat(burn.paceLabel()).isEqualTo("계획보다 40% 느림");
+        assertThat(burn.paceLabel()).isEqualTo("계획보다 40% 아끼는 중");
         assertThat(burn.expectedDepletionDate()).isNull();
     }
 
@@ -54,7 +54,7 @@ class BurnCalculatorTest {
                 .isNull();
         assertThat(BurnCalculator.calculate(1_500_000L, START, END, LocalDate.of(2026, 12, 5), 0L, Map.of()).series())
                 .hasSize(30);
-        assertThat(BurnCalculator.paceLabel(0)).isEqualTo("계획대로");
+        assertThat(BurnCalculator.paceLabel(0)).isEqualTo("계획한 만큼만 소비하는 중");
     }
 
     @Test
