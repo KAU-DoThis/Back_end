@@ -45,9 +45,10 @@ public class CoachChatService {
     private final BlockService blockService;
     private final WaitingFundService waitingFundService;
 
-    public CoachRoomResponse enter() {
+    public CoachRoomResponse enter(Long userId) {
         String greeting = GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size()));
-        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS);
+        MoodCalculator.Result mood = MoodCalculator.calculate(blockService.getBlocks(userId, null));
+        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS, mood.mood(), mood.score());
     }
 
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {

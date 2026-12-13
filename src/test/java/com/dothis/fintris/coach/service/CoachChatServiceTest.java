@@ -1,6 +1,7 @@
 package com.dothis.fintris.coach.service;
 
 import com.dothis.fintris.block.code.BlockErrorCode;
+import com.dothis.fintris.block.entity.BlockStatus;
 import com.dothis.fintris.block.service.BlockService;
 import com.dothis.fintris.coach.client.CoachAiClient;
 import com.dothis.fintris.coach.client.CoachAiRequest;
@@ -10,6 +11,7 @@ import com.dothis.fintris.coach.dto.CoachMessageResponse;
 import com.dothis.fintris.coach.dto.CoachRoomResponse;
 import com.dothis.fintris.coach.dto.ProposalActionResponse;
 import com.dothis.fintris.coach.dto.ProposalCreateRequest;
+import com.dothis.fintris.coach.entity.Mood;
 import com.dothis.fintris.coach.entity.ProposalStatus;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
@@ -44,12 +46,23 @@ class CoachChatServiceTest {
 
     @Test
     void 입장하면_대화_id와_정해_둔_인사_중_하나를_준다() {
-        CoachRoomResponse first = service.enter();
-        CoachRoomResponse second = service.enter();
+        CoachRoomResponse first = service.enter(USER_ID);
+        CoachRoomResponse second = service.enter(USER_ID);
 
         assertThat(CoachChatService.GREETINGS).contains(first.greeting(), second.greeting());
         assertThat(first.sessionId()).isNotBlank().isNotEqualTo(second.sessionId());
         assertThat(first.suggestions()).hasSize(3).isEqualTo(CoachChatService.SUGGESTIONS);
+    }
+
+    @Test
+    void 입장하면_블록_상태로_정한_기분을_준다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of(
+                MoodCalculatorTest.block(BlockStatus.SAFE), MoodCalculatorTest.block(BlockStatus.DANGER)));
+
+        CoachRoomResponse response = service.enter(USER_ID);
+
+        assertThat(response.mood()).isEqualTo(Mood.NEUTRAL);
+        assertThat(response.moodScore()).isEqualTo(70);
     }
 
     @Test

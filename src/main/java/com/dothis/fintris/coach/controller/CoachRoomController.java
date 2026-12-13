@@ -26,10 +26,10 @@ public class CoachRoomController {
     private final CoachChatService coachChatService;
 
     @Operation(summary = "방 입장",
-            description = "이번 대화 id와 첫 인사(정해 둔 멘트 중 랜덤)를 준다. 방에 다시 들어오면 새 대화로 시작한다")
+            description = "이번 대화 id와 첫 인사(정해 둔 멘트 중 랜덤), 초불이 기분을 준다. 방에 다시 들어오면 새 대화로 시작한다")
     @GetMapping
     public ApiResponse<CoachRoomResponse> enter(@AuthenticationPrincipal Long userId) {
-        return ApiResponse.onSuccess(GeneralSuccessCode.OK, coachChatService.enter());
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, coachChatService.enter(userId));
     }
 
     @Operation(summary = "초불이에게 말 걸기",

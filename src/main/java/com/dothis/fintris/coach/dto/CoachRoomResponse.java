@@ -1,5 +1,6 @@
 package com.dothis.fintris.coach.dto;
 
+import com.dothis.fintris.coach.entity.Mood;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
@@ -10,6 +11,8 @@ public record CoachRoomResponse(
         @Schema(description = "첫 인사 (정해 둔 멘트 중 하나)", example = "안녕하세요! 오늘은 뭘 도와드릴까요?") String greeting,
         @Schema(description = "추천 질문 3개. 누르면 그 글자를 일반 메시지로 보낸다",
                 example = "[\"이번 달 생활비 얼마 남았어?\", \"어디서 돈을 아낄 수 있을까?\", \"여행 블록에서 생활비로 5만원 옮겨줘\"]")
-        List<String> suggestions
+        List<String> suggestions,
+        @Schema(description = "초불이 기분. 블록 상태로 정한다 (HAPPY·NEUTRAL·WORRIED·SAD)", example = "NEUTRAL") Mood mood,
+        @Schema(description = "기분 점수 0~100. 100점에서 주의 블록 −15, 위험 블록 −30 (블록이 없으면 50)", example = "70") int moodScore
 ) {
 }
