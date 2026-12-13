@@ -2,6 +2,7 @@ package com.dothis.fintris.notification.push;
 
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.contextquestion.entity.ContextQuestion;
+import com.dothis.fintris.contextquestion.entity.QuestionType;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.notification.entity.ContextFrequency;
 import com.dothis.fintris.notification.entity.Notification;
@@ -101,14 +102,15 @@ class PushDispatcherTest {
     }
 
     @Test
-    @DisplayName("질문 알림 푸시에는 거래의 지금 카테고리 id를 같이 보낸다")
+    @DisplayName("질문 알림 푸시에는 거래의 지금 카테고리 id와 질문 종류별 버튼 묶음을 같이 보낸다")
     void questionPushCarriesCategoryId() {
         given(NotificationType.CONTEXT_QUESTION);
         givenAlwaysOpen();
         Category food = Category.builder().code("FOOD").name("식비").build();
         ReflectionTestUtils.setField(food, "id", 3L);
         Transaction transaction = Transaction.builder().user(user).category(food).build();
-        ContextQuestion question = ContextQuestion.builder().user(user).transaction(transaction).build();
+        ContextQuestion question = ContextQuestion.builder().user(user).transaction(transaction)
+                .type(QuestionType.LATE_NIGHT_FOOD).build();
         when(contextQuestionRepository.findById(10L)).thenReturn(Optional.of(question));
         when(pushTokenRepository.findAllByUser_Id(USER_ID)).thenReturn(List.of(token("ExponentPushToken[phone]")));
         when(expoPushClient.send(any())).thenReturn(List.of(PushResult.SENT));
@@ -117,7 +119,11 @@ class PushDispatcherTest {
 
         ArgumentCaptor<List<PushMessage>> messages = ArgumentCaptor.captor();
         verify(expoPushClient).send(messages.capture());
-        assertThat(messages.getValue().getFirst().data()).containsEntry("refId", 10L).containsEntry("categoryId", 3L);
+        PushMessage message = messages.getValue().getFirst();
+        assertThat(message.data()).containsEntry("refId", 10L).containsEntry("transactionCategoryId", 3L)
+                .doesNotContainKey("categoryId");
+        assertThat(message.categoryId()).isEqualTo("ctx_late_night");
+        assertThat(message.toBody()).containsEntry("categoryId", "ctx_late_night");
     }
 
     @Test

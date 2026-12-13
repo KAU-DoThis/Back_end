@@ -29,7 +29,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 // 초불이의 방 입장과 메시지 전달. 대화 기록은 AI 서버가 저장하고, 백엔드는 저장하지 않는다
@@ -39,11 +38,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CoachChatService {
 
-    // TBD(기획): 첫 인사 멘트. 정해지면 바꾼다
-    static final List<String> GREETINGS = List.of(
-            "안녕하세요! 오늘은 뭘 도와드릴까요?",
-            "어서 오세요. 블록 옮기기든 궁금한 거든 말해 주세요.",
-            "왔군요! 오늘 돈 관리, 같이 살펴볼까요?");
     // TBD(기획): 추천 질문. 입장이 느려지지 않도록 AI를 부르지 않고 고정 질문을 쓴다 (AI 담당과 협의)
     static final List<String> SUGGESTIONS = List.of(
             "이번 달 생활비 얼마 남았어?",
@@ -67,9 +61,12 @@ public class CoachChatService {
     }
 
     public CoachRoomResponse enter(Long userId) {
-        String greeting = GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size()));
-        MoodCalculator.Result mood = mood(userId, blockService.getBlocks(userId, null));
-        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS, mood.mood(), mood.score());
+        List<BlockResponse> blocks = blockService.getBlocks(userId, null);
+        Optional<Long> warnedBlockId = ignoredWarningFinder.findIgnored(userId, blockIds(blocks));
+        MoodCalculator.Result mood = MoodCalculator.calculate(blocks, warnedBlockId.isPresent());
+        return new CoachRoomResponse(UUID.randomUUID().toString(),
+                CoachGreeting.of(mood.mood(), blocks, warnedBlockId.orElse(null)),
+                SUGGESTIONS, mood.mood(), mood.score());
     }
 
     // 이동은 제안만 하고 아직 옮기지 않으므로, AI에 보낸 블록으로 정한 기분을 답에도 그대로 쓴다
@@ -117,8 +114,11 @@ public class CoachChatService {
     }
 
     private MoodCalculator.Result mood(Long userId, List<BlockResponse> blocks) {
-        Set<Long> blockIds = blocks.stream().map(BlockResponse::blockId).collect(Collectors.toSet());
-        return MoodCalculator.calculate(blocks, ignoredWarningFinder.ignored(userId, blockIds));
+        return MoodCalculator.calculate(blocks, ignoredWarningFinder.findIgnored(userId, blockIds(blocks)).isPresent());
+    }
+
+    private static Set<Long> blockIds(List<BlockResponse> blocks) {
+        return blocks.stream().map(BlockResponse::blockId).collect(Collectors.toSet());
     }
 
     private void pruneFinished() {

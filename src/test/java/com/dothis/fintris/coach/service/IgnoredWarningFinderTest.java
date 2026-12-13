@@ -61,6 +61,7 @@ class IgnoredWarningFinderTest {
         spent(4, 50_000, 60_000);
 
         assertThat(finder.ignored(USER_ID, Set.of(BLOCK_ID))).isTrue();
+        assertThat(finder.findIgnored(USER_ID, Set.of(BLOCK_ID))).contains(BLOCK_ID);
     }
 
     @Test

@@ -1046,7 +1046,15 @@ v3와 같다. 09-1 기준 응답 예시:
 - `refId`: 위 "알림이 생기는 때" 표의 대상 ID. 없으면 `null`
 - `block`: 블록 알림이면 그 블록의 색·상태·물 높이(%). 블록 알림이 아니거나 블록이 지워졌으면 `null`
 - `expiresAt`: 질문 알림이면 답할 수 있는 마지막 시각(질문을 만든 지 7일). 아니면 `null`
-- 질문 알림 푸시의 data에는 `categoryId`(거래의 지금 카테고리)도 넣는다. 카테고리가 없으면 넣지 않는다
+- 질문 알림 푸시의 data에는 `transactionCategoryId`(거래의 지금 카테고리 ID)도 넣는다. 카테고리가 없으면 넣지 않는다
+- 질문 알림 푸시는 요청 최상위에 `categoryId`(알림을 펼쳤을 때 보일 버튼 묶음 이름)를 질문 종류별로 넣는다. 다른 알림에는 넣지 않는다
+
+| 질문 종류 | `categoryId` |
+|---|---|
+| `UNKNOWN_ITEM` | `ctx_unknown_item` |
+| `PERSONAL_TRANSFER` | `ctx_personal_transfer` |
+| `LATE_NIGHT_FOOD` | `ctx_late_night` |
+| `LOW_CONFIDENCE` | `ctx_low_confidence` |
 
 비고: 30일이 지난 알림은 자동 삭제.
 
@@ -1161,10 +1169,21 @@ ImpactList(`/blocks/simulate`)와 제안 카드(`SuggestionCard`) 문장은 **�
 
 **방 입장** `GET /coach/room`
 ```json
-{ "sessionId": "6f1c2e0a-3b7d-4c55-9a1e-2d8f0b9c7a41", "greeting": "안녕하세요! 오늘은 뭘 도와드릴까요?",
+{ "sessionId": "6f1c2e0a-3b7d-4c55-9a1e-2d8f0b9c7a41", "greeting": "생활비 블록이 조금 빠듯해요. 같이 살펴볼까요?",
   "suggestions": ["이번 달 생활비 얼마 남았어?", "어디서 돈을 아낄 수 있을까?", "여행 블록에서 생활비로 5만원 옮겨줘"],
   "mood": "NEUTRAL", "moodScore": 70 }
 ```
+- `greeting`: 기분에 맞춘 첫 인사 (AI 호출 없이 서버 문장 틀). 기분이 나쁘면 상태가 가장 나쁜 블록(위험 > 주의) 이름을 넣는다
+
+| 기분 | 인사 |
+| --- | --- |
+| 블록 없음 | 아직 블록이 없네요. 블록부터 같이 만들어 볼까요? |
+| `HAPPY` | 블록들이 다 잘 버티고 있어요! 오늘은 뭘 도와드릴까요? |
+| `NEUTRAL` | {블록} 블록이 조금 빠듯해요. 같이 살펴볼까요? |
+| `WORRIED` | {블록} 블록이 많이 줄었어요. 다른 블록에서 조금 옮겨 볼까요? |
+| `SAD` | 위험한 블록이 여러 개예요. {블록} 블록부터 같이 정리해 봐요. |
+| `ANGRY` | {경고 받은 블록} 블록, 경고 받고 나서 쓰는 속도가 더 빨라졌어요! 이번 주는 같이 줄여 봐요. |
+
 - `suggestions`: 추천 질문 3개. 누르면 그 글자를 일반 메시지로 보낸다
 - `mood`·`moodScore`: 초불이 기분(아래 "초불이 기분"). 말 걸기 답에도 같은 칸이 붙는다
 

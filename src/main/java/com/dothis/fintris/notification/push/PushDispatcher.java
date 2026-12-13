@@ -1,5 +1,8 @@
 package com.dothis.fintris.notification.push;
 
+import com.dothis.fintris.category.entity.Category;
+import com.dothis.fintris.contextquestion.entity.ContextQuestion;
+import com.dothis.fintris.contextquestion.entity.QuestionType;
 import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationLog;
@@ -79,16 +82,24 @@ public class PushDispatcher {
             data.put("refId", notification.getRefId());
         }
         // 질문 알림은 앱이 질문 화면을 바로 그릴 수 있게 거래의 지금 카테고리를 같이 보낸다 (없으면 뺀다)
+        // 펼쳤을 때 바로 답할 버튼 묶음(Expo categoryId)도 질문 종류로 고른다
+        String actionCategory = null;
         if (notification.getType().getRefTarget() == RefTarget.QUESTION && notification.getRefId() != null) {
-            contextQuestionRepository.findById(notification.getRefId())
-                    .map(question -> question.getTransaction().getCategory())
-                    .ifPresent(category -> data.put("categoryId", category.getId()));
+            ContextQuestion question = contextQuestionRepository.findById(notification.getRefId()).orElse(null);
+            if (question != null) {
+                Category category = question.getTransaction().getCategory();
+                if (category != null) {
+                    data.put("transactionCategoryId", category.getId());
+                }
+                actionCategory = actionCategory(question.getType());
+            }
         }
         String title = PushPolicy.title(notification.getTitle(), setting);
         String body = PushPolicy.body(notification.getBody(), setting);
         boolean urgent = notification.getType().isUrgent();
+        String categoryId = actionCategory;
         List<PushMessage> messages = tokens.stream()
-                .map(token -> new PushMessage(token.getToken(), title, body, data, urgent))
+                .map(token -> new PushMessage(token.getToken(), title, body, data, urgent, categoryId))
                 .toList();
 
         List<PushResult> results = expoPushClient.send(messages);
@@ -108,5 +119,18 @@ public class PushDispatcher {
         }
         notificationLogRepository.saveAll(logs);
         return anySent ? PushStatus.SENT : PushStatus.FAILED;
+    }
+
+    // 앱에 등록된 알림 버튼 묶음 이름 (FE와 맞춘 값)
+    static String actionCategory(QuestionType type) {
+        if (type == null) {
+            return null;
+        }
+        return switch (type) {
+            case UNKNOWN_ITEM -> "ctx_unknown_item";
+            case PERSONAL_TRANSFER -> "ctx_personal_transfer";
+            case LATE_NIGHT_FOOD -> "ctx_late_night";
+            case LOW_CONFIDENCE -> "ctx_low_confidence";
+        };
     }
 }
