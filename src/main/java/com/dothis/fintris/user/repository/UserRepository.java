@@ -13,6 +13,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
+    boolean existsByIdAndDeletedAtIsNull(Long id);
+
     @Query("select u.id from User u where u.deletedAt < :cutoff")
     List<Long> findIdsWithdrawnBefore(@Param("cutoff") LocalDateTime cutoff);
 }
