@@ -54,6 +54,10 @@ public class CoachChatService {
         if (reply.isEmpty()) {
             return new CoachMessageResponse(AI_UNAVAILABLE_TEXT, null, false);
         }
+        CoachAiResponse.Question question = reply.get().question();
+        if (question != null) {
+            return new CoachMessageResponse(reply.get().text(), null, true, question.choices(), question.allowFreeText());
+        }
         CoachAiResponse.Transfer transfer = reply.get().transfer();
         if (transfer == null) {
             return new CoachMessageResponse(reply.get().text(), null, true);

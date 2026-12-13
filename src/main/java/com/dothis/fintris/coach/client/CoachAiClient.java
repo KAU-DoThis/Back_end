@@ -176,16 +176,18 @@ public class CoachAiClient {
         return Optional.of(result);
     }
 
-    // 되묻는 질문은 일반 답처럼 보여 준다. 사용자가 다음 메시지를 보내면 AI가 같은 Job에 이어 받아 다시 계획한다
+    // 되묻는 질문은 text에 질문만 두고 선택지는 따로 내린다. FE가 선택지를 누르면 그 글자를 일반 메시지로 보내고,
+    // AI가 같은 Job에 이어 받아 다시 계획한다
     private Optional<CoachAiResponse> question(CoachAiJob.Interaction interaction) {
         if (interaction == null || interaction.question() == null || interaction.question().isBlank()) {
             return Optional.empty();
         }
-        List<String> options = interaction.options();
-        String text = options == null || options.isEmpty()
-                ? interaction.question()
-                : interaction.question() + "\n(" + String.join(" / ", options) + ")";
-        return Optional.of(new CoachAiResponse(text, null));
+        List<String> choices = interaction.options() == null ? List.of()
+                : interaction.options().stream().filter(option -> option != null && !option.isBlank()).toList();
+        // 선택지가 없으면 직접 입력밖에 답할 방법이 없으므로 허용으로 본다
+        boolean allowFreeText = choices.isEmpty() || !Boolean.FALSE.equals(interaction.allowFreeText());
+        return Optional.of(new CoachAiResponse(interaction.question(), null,
+                new CoachAiResponse.Question(choices, allowFreeText)));
     }
 
     private boolean isApplied(CoachAiJob.Accepted accepted, CoachAiJob.Snapshot snapshot) {

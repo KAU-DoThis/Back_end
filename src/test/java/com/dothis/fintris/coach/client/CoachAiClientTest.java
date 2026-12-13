@@ -224,15 +224,39 @@ class CoachAiClientTest {
     }
 
     @Test
-    void 되묻는_질문은_선택지와_함께_답으로_보여준다() {
+    void 되묻는_질문은_text에_질문만_두고_선택지를_따로_돌려준다() {
         expectAccepted();
         expectStatus("""
                 {"jobId":"job-1","status":"waiting_for_user","appliedInputSeq":1,
                  "interaction":{"type":"question","questionId":"q-7","question":"한 달 목표 지출액은 얼마야?",
                                 "options":["5만원","6만원"],"allowFreeText":false}}""");
 
-        assertThat(client.chat(REQUEST))
-                .contains(new CoachAiResponse("한 달 목표 지출액은 얼마야?\n(5만원 / 6만원)", null));
+        assertThat(client.chat(REQUEST)).contains(new CoachAiResponse("한 달 목표 지출액은 얼마야?", null,
+                new CoachAiResponse.Question(List.of("5만원", "6만원"), false)));
+        server.verify();
+    }
+
+    @Test
+    void 선택지가_없는_질문은_빈_선택지에_직접_입력을_허용한다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"waiting_for_user","appliedInputSeq":1,
+                 "interaction":{"type":"question","questionId":"q-8","question":"어떤 카테고리를 줄일까?",
+                                "options":null,"allowFreeText":false}}""");
+
+        assertThat(client.chat(REQUEST)).contains(new CoachAiResponse("어떤 카테고리를 줄일까?", null,
+                new CoachAiResponse.Question(List.of(), true)));
+        server.verify();
+    }
+
+    @Test
+    void 완료_결과에_question이_와도_읽지_않는다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":1,
+                 "result":{"text":"좋아요","transfer":null,"question":{"choices":["A"],"allowFreeText":false}}}""");
+
+        assertThat(client.chat(REQUEST)).contains(new CoachAiResponse("좋아요", null));
         server.verify();
     }
 

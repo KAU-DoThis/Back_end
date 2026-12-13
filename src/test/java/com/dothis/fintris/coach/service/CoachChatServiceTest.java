@@ -52,6 +52,20 @@ class CoachChatServiceTest {
     }
 
     @Test
+    void 되묻는_질문이면_선택지와_직접_입력_여부를_같이_내린다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of());
+        when(waitingFundService.getWaitingFunds(USER_ID)).thenReturn(List.of());
+        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("한 달 목표 지출액은 얼마야?", null,
+                new CoachAiResponse.Question(List.of("5만원", "6만원"), false))));
+
+        CoachMessageResponse response = service.send(USER_ID, MESSAGE);
+
+        assertThat(response).isEqualTo(new CoachMessageResponse("한 달 목표 지출액은 얼마야?", null, true,
+                List.of("5만원", "6만원"), false));
+        verify(coachProposalService, never()).propose(any(), any());
+    }
+
+    @Test
     void 유저_id와_대화_id와_블록_정보를_붙여_AI에_보낸다() {
         when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of());
         when(waitingFundService.getWaitingFunds(USER_ID)).thenReturn(List.of());
