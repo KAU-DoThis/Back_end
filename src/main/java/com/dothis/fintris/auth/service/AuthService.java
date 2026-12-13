@@ -1,11 +1,14 @@
 package com.dothis.fintris.auth.service;
 
+import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
+import com.dothis.fintris.auth.dto.PasswordChangeRequest;
 import com.dothis.fintris.auth.dto.SignupRequest;
 import com.dothis.fintris.auth.dto.TokenResponse;
+import com.dothis.fintris.auth.dto.WithdrawRequest;
 import com.dothis.fintris.auth.entity.RefreshToken;
 import com.dothis.fintris.auth.entity.SocialAccount;
 import com.dothis.fintris.auth.repository.RefreshTokenRepository;
@@ -18,6 +21,7 @@ import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Locale;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -43,6 +48,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final KakaoApiClient kakaoApiClient;
+    private final LinkedAccountService linkedAccountService;
     private final ObjectProvider<AuthService> self; // 프록시를 거쳐 트랜잭션을 적용하기 위해 사용
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
@@ -143,6 +149,67 @@ public class AuthService {
     @Transactional
     public void logout(String refreshToken) {
         refreshTokenRepository.deleteByToken(hash(refreshToken));
+    }
+
+    // 실패 횟수 기록이 예외로 롤백되지 않도록 GeneralException은 롤백에서 제외한다
+    @Transactional(noRollbackFor = GeneralException.class)
+    public void changePassword(Long userId, PasswordChangeRequest request) {
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        if (user.getAuthProvider() != AuthProvider.EMAIL) {
+            throw GeneralException.of(AuthErrorCode.AUTH_SOCIAL_USER_NO_PASSWORD);
+        }
+        checkPassword(user, request.currentPassword());
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        // 다른 기기(탈취됐을 수 있는 토큰 포함) 로그인을 끊는다. 이 기기도 액세스 토큰이 만료되면 다시 로그인한다
+        refreshTokenRepository.deleteAllByUserId(userId);
+    }
+
+    // 탈퇴 전 확인. 실패 횟수를 남겨야 해서 트랜잭션 안에서 하고, GeneralException은 롤백에서 제외한다
+    @Transactional(noRollbackFor = GeneralException.class)
+    public void checkWithdrawPassword(Long userId, WithdrawRequest request) {
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        if (user.getAuthProvider() == AuthProvider.EMAIL) {
+            checkPassword(user, request == null ? null : request.password());
+        }
+    }
+
+    // 로그인과 같은 실패 횟수·잠금을 쓴다. 액세스 토큰만 가진 사람이 비밀번호를 계속 시도하지 못하게 한다
+    private void checkPassword(User user, String rawPassword) {
+        LocalDateTime now = LocalDateTime.now();
+        if (user.isLocked(now)) {
+            throw GeneralException.of(AuthErrorCode.AUTH_ACCOUNT_LOCKED);
+        }
+        if (rawPassword == null || !passwordEncoder.matches(rawPassword, user.getPassword())) {
+            user.recordLoginFailure(now, MAX_LOGIN_FAILURES, LOCK_MINUTES);
+            throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
+        }
+        user.clearLoginFailures();
+    }
+
+    // CODEF 해제 동안 DB 트랜잭션을 잡고 있지 않도록 확인·기록은 각각 트랜잭션으로, 해제는 트랜잭션 밖에서 한다
+    // 거래·블록 등 데이터는 30일 뒤 지운다 (API 명세 v4 1장)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void withdraw(Long userId, WithdrawRequest request) {
+        self.getObject().checkWithdrawPassword(userId, request);
+        // 탈퇴를 먼저 기록한다. 연동 해제가 실패해도 탈퇴는 끝나고, 남은 연동은 삭제 스케줄러가 지우기 전에 다시 해제한다
+        self.getObject().completeWithdraw(userId);
+        try {
+            linkedAccountService.unlinkAll(userId);
+        } catch (RuntimeException e) {
+            log.warn("탈퇴 중 연동 해제 실패, 삭제 때 다시 해제합니다. userId={}, type={}", userId, e.getClass().getSimpleName());
+        }
+    }
+
+    @Transactional
+    public void completeWithdraw(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        refreshTokenRepository.deleteAllByUserId(userId);
+        user.withdraw(LocalDateTime.now());
     }
 
     private TokenResponse issueTokens(User user) {

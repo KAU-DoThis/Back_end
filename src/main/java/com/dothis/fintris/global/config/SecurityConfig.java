@@ -42,6 +42,8 @@ public class SecurityConfig {
                             code.getCode(), code.getMessage()));
                 }))
                 .authorizeHttpRequests(auth -> auth
+                        // 마이 화면에서 부르는 인증 API는 로그인한 사용자만 쓸 수 있다
+                        .requestMatchers(WebConfig.API_PREFIX + "/auth/password", WebConfig.API_PREFIX + "/auth/withdraw").authenticated()
                         .requestMatchers(WebConfig.API_PREFIX + "/auth/**").permitAll()
                         // 가입 전 약관 동의 화면에서 부른다 (API 명세 v4 2장)
                         .requestMatchers(HttpMethod.GET, WebConfig.API_PREFIX + "/consents/items").permitAll()

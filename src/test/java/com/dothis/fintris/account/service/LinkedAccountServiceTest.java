@@ -45,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -528,6 +529,23 @@ class LinkedAccountServiceTest {
                 .isInstanceOf(AccountLinkRejectedException.class);
         assertThat(account.getDeletedAt()).isNull();
         verify(linkedAccountRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("탈퇴 때는 기관마다 한 번씩 CODEF를 해제하고, 실패해도 모든 계좌를 해제한다")
+    void unlinkAllIgnoresCodefFailure() {
+        LinkedAccount first = ownedAccount(10L, KOOKMIN);
+        LinkedAccount second = ownedAccount(11L, KOOKMIN);
+        LinkedAccount other = ownedAccount(12L, SHINHAN);
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(USER_ID))
+                .thenReturn(List.of(first, second, other));
+        when(codefAccountClient.unregister(anyString(), anyString(), any()))
+                .thenReturn(new CodefAccountResult(null, "CF-04000", "삭제에 실패했습니다."));
+
+        service.unlinkAll(USER_ID);
+
+        verify(codefAccountClient, times(2)).unregister(anyString(), anyString(), any());
+        assertThat(List.of(first, second, other)).allMatch(account -> account.getDeletedAt() != null);
     }
 
     @Test

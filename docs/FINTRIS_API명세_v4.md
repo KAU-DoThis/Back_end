@@ -202,10 +202,12 @@ v3와 같다. 토큰 객체의 `onboardingDone` → `onboardingStep`만 바뀜.
 
 ### 비밀번호 변경 `PATCH /auth/password`
 **Request body** `{ "currentPassword": "...", "newPassword": "..." }` → `200`
-에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_SOCIAL_USER_NO_PASSWORD`
+에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_SOCIAL_USER_NO_PASSWORD`, `AUTH_ACCOUNT_LOCKED`(로그인과 합쳐 5회 연속 틀리면 10분 잠금)
+비고: 바꾸면 모든 기기의 리프레시 토큰을 폐기한다. 이 기기도 액세스 토큰이 만료되면 다시 로그인한다.
 
 ### 회원 탈퇴 `DELETE /auth/withdraw`
 **Request body** `{ "password": "..." }` (이메일 가입자만) → `200`
+에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_ACCOUNT_LOCKED`
 비고: 즉시 CODEF 연동 해제·토큰 전체 폐기, 거래·블록·대화 데이터는 30일 안에 삭제.
 
 ---

@@ -69,6 +69,20 @@ public class User extends BaseEntity {
         }
     }
 
+    public void withdraw(LocalDateTime now) {
+        deletedAt = now;
+    }
+
+    public void changePassword(String encodedPassword) {
+        password = encodedPassword;
+    }
+
+    // 비밀번호 변경·탈퇴의 비밀번호 확인이 맞았을 때. 로그인은 아니라서 마지막 로그인 시각은 두고 실패 횟수만 지운다
+    public void clearLoginFailures() {
+        failedLoginCount = 0;
+        lockedUntil = null;
+    }
+
     public void recordLoginSuccess(LocalDateTime now) {
         failedLoginCount = 0;
         lockedUntil = null;
