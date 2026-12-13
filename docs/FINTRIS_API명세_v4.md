@@ -763,40 +763,46 @@ v3와 같다.
 | API명 | 화면 | Method | Endpoint |
 | --- | --- | --- | --- |
 | 대기 자금 목록 | 01 홈 | GET | `/waiting-funds` |
-| 배분 화면 데이터 | 06, 06-B, 06-C | GET | `/waiting-funds/{waitingFundId}/allocation-plan` |
+| 배분 화면 데이터 | 06, 06-B, 06-C | GET | `/waiting-funds/{waitingFundId}/allocation-draft` |
 | 배분 실행 | 06, 06-B, 06-C | POST | `/waiting-funds/{waitingFundId}/allocations` |
-| 정기 입금 자동 배분 설정 | 06-B | PUT | `/income-sources/{incomeSourceId}/auto-allocation` |
+| 정기 입금 자동 배분 설정 | 06-B | PUT | `/income-sources/{incomeSourceId}/auto-allocation` **[미구현]** |
 
 > 개념: 블록에 아직 안 나눈 돈을 출처별로 모아둔 것. 항상 **블록 잔액 합 + 대기 자금 합 = 실제 잔액**이 성립해야 한다(차이가 나면 `OTHER`로 보정).
-> 생기는 시점: 절약 목표 확정(생활비에서 꺼내 `SAVING`) / 정기 입금 확인(`REGULAR_INCOME`) / 정기가 아닌 입금(`EXTRA_INCOME`) / 초기 구성 남은 돈·블록 삭제 반환(`OTHER`).
+> 생기는 시점: 절약 목표 확정(생활비에서 꺼내 `SAVING`) / 정기 입금 확인(`REGULAR_INCOME`, **미구현**) / 정기가 아닌 입금(`EXTRA_INCOME`) / 초기 구성 남은 돈·블록 삭제 반환·결제 취소로 돌아온 돈(`OTHER`).
+>
+> 거래와 맞추기 (#59, 거래 동기화·더치페이 처리 때 서버가 자동으로 함)
+> - 블록 확정 뒤 들어온 입금은 `EXTRA_INCOME` 카드로 모은다. 설명은 `"11월 12일 김*수 입금"`. 자기 계좌 간 이동, 더치페이로 받은 돈, 블록 확정 전 입금은 제외
+> - 입금이 취소되거나 금액이 바뀌면 그 카드 금액을 맞춘다. 이미 블록으로 나눈 돈은 되돌리지 않는다
+> - 결제가 블록 잔액보다 크면 모자란 만큼 대기 자금에서 뺀다. 순서는 `OTHER` → `EXTRA_INCOME` → `REGULAR_INCOME` → `SAVING`
+> - 그 결제가 취소되거나 다른 블록으로 옮겨지면, 대기 자금에서 뺐던 금액을 새 `OTHER` 카드(`"11월 20일 결제에서 돌아온 돈"`)로 돌려준다
 
 ### 대기 자금 목록 `GET /waiting-funds`
 `result: { "waitingFunds": [ 대기 자금 객체 ], "total": 207000 }`
 
-### 배분 화면 데이터 `GET /waiting-funds/{waitingFundId}/allocation-plan?mode=MANUAL`
-`mode`: `MANUAL`(직접 고르기) · `AI`(AI 제안)
-**Response body** `200` (06-B 정기 입금 예시)
+### 배분 화면 데이터 `GET /waiting-funds/{waitingFundId}/allocation-draft`
+> v4 초안의 `allocation-plan?mode=` · `rows` · `leftover` · `suggestion` 형식에서 아래처럼 바뀌었다. AI 제안 모드는 없다.
+
+**Response body** `200` (06 절약분 예시)
 ```json
 {
-  "isSuccess": true, "code": "S200", "message": "배분안을 만들었습니다.",
+  "isSuccess": true, "code": "S200", "message": "요청에 성공했습니다.",
   "result": {
-    "waitingFund": { "waitingFundId": 20, "source": "REGULAR_INCOME", "label": "정기 입금 · 월급", "description": "10월 25일 회사명 입금", "amount": 3500000 },
-    "sourceBreakdown": null,
-    "autoAllocationEnabled": false,
-    "rows": [
-      { "blockId": 1, "name": "생활비", "type": "SPENDING", "hint": "사용형 · 월 1,500,000", "status": "SAFE", "prefilled": 1500000, "needed": true },
-      { "blockId": 2, "name": "월세", "type": "FIXED", "hint": "고정지출 · 11월 25일 납부", "status": "SAFE", "prefilled": 600000, "needed": true },
-      { "blockId": 4, "name": "여행", "type": "GOAL", "hint": "매달 200,000", "status": "CAUTION", "prefilled": 200000, "needed": true },
-      { "blockId": 5, "name": "비상금", "type": "GOAL", "hint": "목표를 다 채웠어요", "status": "SAFE", "prefilled": 0, "needed": false }
-    ],
-    "leftover": 345000,
-    "suggestion": { "suggestionKey": "income-extra", "text": "남는 345,000원 중 80,000원을 여행에 더 넣으면 늦어진 2주를 따라잡아요.", "action": { "type": "ALLOCATE", "payload": { "blockId": 4, "amount": 80000 } } }
+    "waitingFund": { 대기 자금 객체 },
+    "breakdown": [ { "label": "배달", "amount": 52000 }, { "label": "카페", "amount": 35000 } ],
+    "note": "아낀 돈은 생활비에서 꺼내서 나눠요",
+    "targets": [
+      { "blockId": 4, "title": "여행", "caption": "이번 달 80,000원 부족", "color": "I", "status": "CAUTION", "fillRate": 40, "isDefault": false, "canReceive": true, "suggestedAmount": 80000, "version": 4 },
+      { "blockId": 1, "title": "생활비에 그냥 두기", "caption": null, "color": "O", "status": "SAFE", "fillRate": 62, "isDefault": true, "canReceive": true, "suggestedAmount": 7000, "version": 9 },
+      { "blockId": 5, "title": "비상금", "caption": "목표를 다 채웠어요", "color": "L", "status": "SAFE", "fillRate": 100, "isDefault": false, "canReceive": false, "suggestedAmount": 0, "version": 2 }
+    ]
   }
 }
 ```
-- 정기 입금: 블록마다 정해둔 다음 달 몫(사용형 `monthlyAmount`, 고정지출형 `payAmount`, 목표형 `monthlyTarget`)을 `prefilled`로 미리 채운다
-- 절약분(06): `sourceBreakdown: [ { "label": "배달", "amount": 52000 }, { "label": "카페", "amount": 35000 } ]`, 안내 "아낀 돈은 생활비에서 꺼내서 나눠요"
-- 추가 입금(06-C): 안내 "매달 들어오는 입금이 아니라서 절약분·월급과 따로 모아뒀어요"
+- `breakdown`: 요약 카드 아래 내역. 절약분이면 목표별 절약액, 없으면 빈 배열
+- `note`: 요약 카드 맨 아래 안내. 없으면 `null`. 추가 입금(06-C)은 "매달 들어오는 입금이 아니라서 절약분·월급과 따로 모아뒀어요"
+- `targets` 순서: 넣을 수 있는 블록(상태가 나쁜 블록 먼저) → 기본 블록 → 다 채운 블록(`canReceive: false`)
+- 기본 블록 `title`: 절약분은 "생활비에 그냥 두기", 그 외는 "생활비에 넣기"
+- `suggestedAmount`: 처음 채워 둘 금액. `version`은 배분 요청에 그대로 보낸다
 - 결과 목록(배분하면 이렇게 바뀌어요)은 `/blocks/simulate`로 따로 요청
 
 ### 배분 실행 `POST /waiting-funds/{waitingFundId}/allocations`
@@ -809,7 +815,7 @@ v3와 같다.
 }
 ```
 - `leftoverTo`: `KEEP`(대기 자금에 남김) · `DEFAULT_BLOCK`(생활비에 넣기, 06 "생활비에 그냥 두기")
-- `autoAllocateNextTime`: 정기 입금(06-B) "다음 정기 입금부터 이대로 자동으로 나누기"
+- `autoAllocateNextTime`: 정기 입금(06-B) "다음 정기 입금부터 이대로 자동으로 나누기". **지금은 받기만 하고 저장하지 않는다**
 **Response body** `201`
 ```json
 {
@@ -820,7 +826,9 @@ v3와 같다.
 에러: `WAITING_FUND_INSUFFICIENT`, `BLOCK_VERSION_CONFLICT`
 비고: 각 배분은 `block_transfers`에 `from_waiting_fund_id`로 기록(사유 `ALLOCATION`, 절약분이면 `SAVING`). 금액이 0이 되면 홈의 해당 카드가 사라진다.
 
-### 정기 입금 자동 배분 설정 `PUT /income-sources/{incomeSourceId}/auto-allocation`
+### 정기 입금 자동 배분 설정 `PUT /income-sources/{incomeSourceId}/auto-allocation` **[미구현]**
+> 정기 입금 감지(`income_sources`)가 붙으면 만든다.
+
 **Request body** `{ "enabled": true, "allocations": [ { "blockId": 1, "amount": 1500000 } ] }` → `200`
 
 ---
@@ -1068,12 +1076,48 @@ ImpactList(`/blocks/simulate`)와 제안 카드(`SuggestionCard`) 문장은 **�
 | --- | --- | --- | --- |
 | F-08 | 목표 지키기 대안 (16) | GET | `/goals/{blockId}/alternatives` |
 | F-11 | 블록 상태 변경 이력 | GET | `/blocks/{blockId}/status-logs` |
-| F-12·F-14 | 월간 리포트 (08) | GET | `/reports/monthly?month=2026-09` |
-| F-16 | 에이전트 대화 (07) | POST | `/coach/sessions`, `/coach/sessions/{id}/messages`, `/coach/proposals/{id}/accept` |
+| F-12·F-14 | 월간 리포트 (08) | GET | `/reports/monthly?month=2026-09` (month 비우면 지난달) |
+| F-16 | 초불이 대화 (07) | GET / POST | `/coach/room`, `/coach/room/messages`, `/coach/proposals/{id}/accept·reject·undo` (아래 11-2) |
 | F-23 | 플랜 비교 / 구독 검증 (18) | GET / POST | `/plans`, `/subscriptions/verify` |
 | F-24 | 블록 연계 상품 비교 (19) | GET | `/blocks/{blockId}/products?type=SAVINGS\|PARKING` |
 
-F-16 대화 화면(07)의 제안 카드는 `SuggestionCard`, 미리보기는 `/blocks/simulate`를 그대로 쓴다.
+### 11-1. 월간 리포트 `GET /reports/monthly`
+- 이번 달을 보내면 오늘까지 집계한다(`inProgress: true`)
+- 그 달 이용 기간이 15일보다 짧으면 점수는 `null`이고 `score.note`에 이유를 담는다
+- **가입 전 달이고 그 달 지출이 없으면 `result: null`**(리포트 없음). 연동으로 가져온 가입 전 지출이 있으면 리포트를 준다
+
+### 11-2. 초불이 대화 (07) — F-16 · 이건하
+> v4 초안의 `/coach/sessions` 대신 방 하나에 들어와 말을 거는 형식으로 바뀌었다.
+
+**방 입장** `GET /coach/room`
+```json
+{ "sessionId": "6f1c2e0a-3b7d-4c55-9a1e-2d8f0b9c7a41", "greeting": "안녕하세요! 오늘은 뭘 도와드릴까요?",
+  "suggestions": ["이번 달 생활비 얼마 남았어?", "어디서 돈을 아낄 수 있을까?", "여행 블록에서 생활비로 5만원 옮겨줘"] }
+```
+- `suggestions`: 추천 질문 3개. 누르면 그 글자를 일반 메시지로 보낸다
+
+**말 걸기** `POST /coach/room/messages`
+Request `{ "sessionId": "6f1c…", "text": "여행에서 생활비로 5만원 옮겨줘" }` (`text` 최대 500자)
+```json
+{ "text": "한 달 목표 지출액은 얼마로 할까요?", "card": null, "aiAvailable": true,
+  "choices": ["5만원", "6만원"], "allowFreeText": true }
+```
+- `aiAvailable: false`: AI 서버가 답하지 못해 고정 문장으로 답함
+- `choices`: 초불이가 되물을 때 고를 수 있는 답. 누르면 그 글자를 일반 메시지로 보낸다. 없으면 빈 배열
+- `allowFreeText: false`면 `choices` 중에서만 고른다
+- `card`는 `type`으로 구분한다
+
+| `card.type` | 언제 | 주요 필드 |
+| --- | --- | --- |
+| `TRANSFER_PROPOSAL` | 블록 이동을 시켰을 때 | `proposalId`, `status`(PENDING이 아니면 버튼 숨김), `amount`, `from`·`to`(옮기기 전·후 잔액), `goalDelay`, `dailyBudget`, `fixedImpact`, `requiresConfirm`, `blocked`, `blockedReason`, `expiresAt` |
+| `TRANSFER_RESULT` | 수락·되돌리기 응답 | `proposalId`, `transferId`, `amount`, `from`·`to`(`balanceAfter`, `diff`), `undo`, `undoable`, `actions`(`UNDO`·`OPEN_HOME`) |
+| `SAVING_GOAL_PROPOSAL` | 지출 줄이기 목표를 제안할 때 (PR #111) | `categoryId`, `categoryName`, `targetCount`(횟수 목표, 없으면 null), `targetAmount`, `startDate`, `endDate`, `suggestionId`(절약 후보, 없으면 null), `lastMonthAmount`, `lastMonthCount`, `averageAmount`, `expectedSaving` |
+
+- 절약 목표 카드: 금액·횟수는 서버가 **지난달 지출**로 다시 계산한다. 지난달 2번 이상 썼으면 `targetCount = 횟수 × 2/3`, 아니면 AI가 준 목표 금액(기준보다 작을 때만)을 쓴다
+  - 문장 예: "지난달 배달에 9번, 156,000원 썼어요. 6번으로 줄이면 52,000원 아낄 수 있어요. 목표로 정할까요?"
+  - 카드를 만들 수 없으면 `card: null`과 안내 문장만 준다(이미 진행 중인 목표가 있음 / 아낄 금액이 없음 / 카테고리를 못 찾음)
+  - 수락은 카드 값으로 `POST /saving-goals`를 부른다
+- 이동 수락 `POST /coach/proposals/{id}/accept`(`requiresConfirm` 카드는 `{ "confirmed": true }`) · 거절 `…/reject` · 되돌리기 `…/undo`. 미리보기는 `/blocks/simulate`와 같은 계산을 쓴다
 
 ---
 
