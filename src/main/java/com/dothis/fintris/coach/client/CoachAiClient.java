@@ -107,22 +107,33 @@ public class CoachAiClient {
         while (true) {
             if (deadline - ticker.nanoTime() < interval.toNanos()) {
                 log.warn("초불이 AI 응답 시간 초과. userId={}, jobId={}", userId, accepted.jobId());
-                cancelExecutor.execute(() -> cancel(accepted));
-                return Optional.empty();
+                return giveUp(accepted);
             }
             ticker.sleep(interval);
 
-            CoachAiJob.Snapshot snapshot = restClient.get()
-                    .uri(URI.create(baseUrl() + accepted.statusUrl()))
-                    .headers(this::setToken)
-                    .retrieve()
-                    .body(CoachAiJob.Snapshot.class);
+            CoachAiJob.Snapshot snapshot;
+            try {
+                snapshot = restClient.get()
+                        .uri(URI.create(baseUrl() + accepted.statusUrl()))
+                        .headers(this::setToken)
+                        .retrieve()
+                        .body(CoachAiJob.Snapshot.class);
+            } catch (RestClientException e) {
+                log.warn("초불이 AI 상태 조회 실패. userId={}, jobId={}, cause={}", userId, accepted.jobId(), cause(e));
+                return giveUp(accepted);
+            }
             if (snapshot == null || snapshot.status() == null) {
                 log.warn("초불이 AI 상태 응답이 비었습니다. userId={}, jobId={}", userId, accepted.jobId());
-                return Optional.empty();
+                return giveUp(accepted);
             }
             switch (snapshot.status()) {
                 case CoachAiJob.COMPLETED -> {
+                    // 이어 붙인 입력을 반영하기 전에 끝난 Job이면 앞 메시지의 답이라 지금 답으로 쓰지 않는다
+                    if (isStale(accepted, snapshot)) {
+                        log.warn("초불이 AI Job이 이번 입력을 반영하지 않고 끝났습니다. userId={}, jobId={}, messageSeq={}, appliedInputSeq={}",
+                                userId, snapshot.jobId(), accepted.messageSeq(), snapshot.appliedInputSeq());
+                        return Optional.empty();
+                    }
                     return completed(userId, snapshot);
                 }
                 case CoachAiJob.FAILED, CoachAiJob.CANCELLED -> {
@@ -175,7 +186,19 @@ public class CoachAiClient {
         return snapshot.appliedInputSeq() != null && snapshot.appliedInputSeq() >= accepted.messageSeq();
     }
 
-    // 기다리다 포기한 Job이 계속 돌면 다음 메시지가 그 Job에 이어 붙으므로 취소해 둔다. 실패해도 무시한다
+    // 완료에서는 appliedInputSeq가 없으면 반영된 것으로 보고, 값이 있는데 이번 입력보다 작을 때만 거른다
+    private static boolean isStale(CoachAiJob.Accepted accepted, CoachAiJob.Snapshot snapshot) {
+        return accepted.messageSeq() != null && snapshot.appliedInputSeq() != null
+                && snapshot.appliedInputSeq() < accepted.messageSeq();
+    }
+
+    // 기다리다 포기한 Job이 계속 돌면 다음 메시지가 그 Job에 이어 붙으므로 취소를 보내고 대체 문장으로 답한다
+    private Optional<CoachAiResponse> giveUp(CoachAiJob.Accepted accepted) {
+        cancelExecutor.execute(() -> cancel(accepted));
+        return Optional.empty();
+    }
+
+    // 취소가 실패해도 무시한다
     private void cancel(CoachAiJob.Accepted accepted) {
         String statusUrl = accepted.statusUrl();
         int queryStart = statusUrl.indexOf('?');

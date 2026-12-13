@@ -137,6 +137,47 @@ class CoachAiClientTest {
         server.verify();
     }
 
+    private void expectCancel() {
+        server.expect(requestTo(BASE + "/internal/ai/jobs/job-1/cancel?userId=123&sessionId=room-1"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(CoachAiClient.INTERNAL_TOKEN_HEADER, "token"))
+                .andRespond(withSuccess());
+    }
+
+    @Test
+    void 상태_조회가_실패하면_Job을_취소하고_비워서_돌려준다() {
+        expectAccepted();
+        server.expect(requestTo(BASE + STATUS_PATH))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+        expectCancel();
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 상태_응답이_비었으면_Job을_취소하고_비워서_돌려준다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1"}""");
+        expectCancel();
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void 이어_붙인_입력을_반영하기_전에_완료됐으면_앞_메시지의_답을_쓰지_않는다() {
+        expectAccepted("""
+                {"jobId":"job-1","status":"running","statusUrl":"%s","pollAfterSeconds":1,
+                 "messageId":"m-2","messageSeq":2,"appended":true}""".formatted(STATUS_PATH));
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":1,"result":{"text":"앞 메시지 답","transfer":null}}""");
+
+        assertThat(client.chat(REQUEST)).isEmpty();
+        server.verify();
+    }
+
     @Test
     void 조회_요청에_걸린_시간도_기다린_시간에_넣는다() {
         expectAccepted();
