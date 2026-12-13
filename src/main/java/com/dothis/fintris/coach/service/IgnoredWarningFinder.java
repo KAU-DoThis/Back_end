@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 // 초불이 분노 조건: 소진 속도 경고를 받은 블록이 경고 뒤에 오히려 더 빨리 줄면 경고를 무시한 것으로 본다
@@ -32,6 +33,11 @@ public class IgnoredWarningFinder {
 
     // blockIds: 지금 남아 있는 블록. 지운 블록의 경고는 보지 않는다
     public boolean ignored(Long userId, Collection<Long> blockIds) {
+        return findIgnored(userId, blockIds).isPresent();
+    }
+
+    // 경고를 무시한 블록. 여러 개면 경고를 가장 최근에 받은 블록
+    public Optional<Long> findIgnored(Long userId, Collection<Long> blockIds) {
         LocalDate today = LocalDate.now(KST);
         List<Notification> warnings = notificationRepository.findAllByUser_IdAndTypeAndCreatedAtGreaterThanEqual(
                 userId, NotificationType.BURN_RATE, today.minusDays(WATCH_DAYS).atStartOfDay());
@@ -41,7 +47,10 @@ public class IgnoredWarningFinder {
                 .collect(Collectors.toMap(Notification::getRefId, warning -> warning.getCreatedAt().toLocalDate(),
                         (a, b) -> a.isAfter(b) ? a : b));
         return latestWarning.entrySet().stream()
-                .anyMatch(entry -> spentMoreAfter(entry.getKey(), entry.getValue(), today));
+                .sorted(Map.Entry.<Long, LocalDate>comparingByValue().reversed())
+                .filter(entry -> spentMoreAfter(entry.getKey(), entry.getValue(), today))
+                .map(Map.Entry::getKey)
+                .findFirst();
     }
 
     private boolean spentMoreAfter(Long blockId, LocalDate warnedOn, LocalDate today) {
