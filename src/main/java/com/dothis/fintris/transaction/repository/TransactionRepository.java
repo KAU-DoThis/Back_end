@@ -22,6 +22,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     // 카드 취소는 같은 키의 기존 거래를 고쳐야 해서 키가 아니라 거래를 가져온다
     List<Transaction> findAllByUser_IdAndExternalKeyIn(Long userId, Collection<String> keys);
 
+    // AI 분류를 아직 안 거친 거래. 계좌 종류를 분류 요청에 넣으므로 같이 읽는다
+    @Query("""
+            select t from Transaction t left join fetch t.linkedAccount
+            where t.user.id = :userId and t.classifiedBy is null
+            order by t.occurredAt asc, t.id asc
+            """)
+    List<Transaction> findUnclassified(@Param("userId") Long userId);
+
     // 체크카드 중복 판정용. 은행·카드 구분이 필요해 계좌를 함께 가져온다
     @EntityGraph(attributePaths = "linkedAccount")
     @Query("""

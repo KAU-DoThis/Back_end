@@ -32,17 +32,20 @@ public class ManualSyncService {
     private final SyncStateRegistry registry;
     private final TaskExecutor executor;
     private final BurnRateDetector burnRateDetector;
+    private final TransactionClassifyService transactionClassifyService;
 
     public ManualSyncService(LinkedAccountRepository linkedAccountRepository,
                              TransactionSyncService transactionSyncService,
                              SyncStateRegistry registry,
                              @Qualifier("applicationTaskExecutor") TaskExecutor executor,
-                             BurnRateDetector burnRateDetector) {
+                             BurnRateDetector burnRateDetector,
+                             TransactionClassifyService transactionClassifyService) {
         this.linkedAccountRepository = linkedAccountRepository;
         this.transactionSyncService = transactionSyncService;
         this.registry = registry;
         this.executor = executor;
         this.burnRateDetector = burnRateDetector;
+        this.transactionClassifyService = transactionClassifyService;
     }
 
     public SyncStartResponse start(Long userId) {
@@ -82,6 +85,12 @@ public class ManualSyncService {
         } catch (RuntimeException e) {
             log.warn("수동 동기화 중 예외가 발생했습니다.");
             registry.fail(userId);
+        }
+        // 새 거래를 AI로 분류하고 물어볼 거래에 맥락 질문을 만든다. 실패해도 동기화 결과는 그대로 두고 다음 동기화가 다시 한다
+        try {
+            transactionClassifyService.classifyNew(userId);
+        } catch (RuntimeException e) {
+            log.warn("거래 분류 중 예외가 발생했습니다.");
         }
         // 새로 반영된 거래로 이상 징후를 본다. 감지가 실패해도 동기화 결과는 그대로 둔다 (F-09)
         try {
