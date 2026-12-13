@@ -17,6 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import com.dothis.fintris.coach.dto.SavingGoalProposalCard;
+import com.dothis.fintris.saving.service.SavingGoalProposalService;
+import java.time.LocalDate;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -40,6 +43,7 @@ class CoachChatServiceTest {
     @Mock CoachProposalService coachProposalService;
     @Mock BlockService blockService;
     @Mock WaitingFundService waitingFundService;
+    @Mock SavingGoalProposalService savingGoalProposalService;
     @InjectMocks CoachChatService service;
 
     @Test
@@ -50,6 +54,48 @@ class CoachChatServiceTest {
         assertThat(CoachChatService.GREETINGS).contains(first.greeting(), second.greeting());
         assertThat(first.sessionId()).isNotBlank().isNotEqualTo(second.sessionId());
         assertThat(first.suggestions()).hasSize(3).isEqualTo(CoachChatService.SUGGESTIONS);
+    }
+
+    @Test
+    void 절약_목표_제안이면_서버가_계산한_카드와_서버_문장으로_답한다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of());
+        when(waitingFundService.getWaitingFunds(USER_ID)).thenReturn(List.of());
+        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("3개월 평균 대비 줄여볼까요?", null, null,
+                new CoachAiResponse.SavingGoalProposal(4L, "TRANSPORT", 60_000L))));
+        SavingGoalProposalCard card = new SavingGoalProposalCard(SavingGoalProposalCard.TYPE, 4L, "택시", 4, 56_000,
+                LocalDate.of(2026, 12, 13), LocalDate.of(2027, 1, 12), 21L, 84_000, 6, 14_000L, 28_000);
+        when(savingGoalProposalService.propose(USER_ID, 4L, "TRANSPORT", 60_000L))
+                .thenReturn(new SavingGoalProposalService.Result(card, null, "택시"));
+
+        CoachMessageResponse response = service.send(USER_ID, MESSAGE);
+
+        assertThat(response.card()).isEqualTo(card);
+        assertThat(response.text()).isEqualTo("지난달 택시에 6번, 84,000원 썼어요. 4번으로 줄이면 28,000원 아낄 수 있어요. 목표로 정할까요?");
+        verify(coachProposalService, never()).propose(any(), any());
+    }
+
+    @Test
+    void 절약_목표_카드를_못_만들면_이유를_문장으로_답한다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of());
+        when(waitingFundService.getWaitingFunds(USER_ID)).thenReturn(List.of());
+        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("줄여볼까요?", null, null,
+                new CoachAiResponse.SavingGoalProposal(4L, null, null))));
+        when(savingGoalProposalService.propose(USER_ID, 4L, null, null)).thenReturn(
+                new SavingGoalProposalService.Result(null, SavingGoalProposalService.Failure.ALREADY_ACTIVE, "택시"));
+
+        CoachMessageResponse response = service.send(USER_ID, MESSAGE);
+
+        assertThat(response.card()).isNull();
+        assertThat(response.text()).isEqualTo("이미 진행 중인 택시 절약 목표가 있어요. 절약 탭에서 확인해 보세요.");
+    }
+
+    @Test
+    void 금액_목표_카드_문장은_목표_금액으로_말한다() {
+        SavingGoalProposalCard card = new SavingGoalProposalCard(SavingGoalProposalCard.TYPE, 4L, "택시", null, 30_000,
+                LocalDate.of(2026, 12, 13), LocalDate.of(2027, 1, 12), null, 50_000, 1, 50_000L, 20_000);
+
+        assertThat(CoachChatService.savingGoalText(card))
+                .isEqualTo("지난달 택시에 1번, 50,000원 썼어요. 30,000원으로 줄이면 20,000원 아낄 수 있어요. 목표로 정할까요?");
     }
 
     @Test

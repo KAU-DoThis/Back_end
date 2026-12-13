@@ -250,6 +250,22 @@ class CoachAiClientTest {
     }
 
     @Test
+    void 완료_결과의_절약_목표_제안은_카테고리와_금액만_읽는다() {
+        expectAccepted();
+        expectStatus("""
+                {"jobId":"job-1","status":"completed","appliedInputSeq":1,
+                 "result":{"text":"줄여볼까요?","transfer":null,
+                   "savingGoalProposal":{"categoryId":92,"categoryCode":"TRANSPORT","categoryName":"교통",
+                     "baseAmount":84000,"targetAmount":60000,"expectedSaving":24000,
+                     "startDate":"2026-12-12","endDate":"2027-01-11","linkedBlockId":8,"suggestionId":null,
+                     "requiresUserConfirmation":true}}}""");
+
+        assertThat(client.chat(REQUEST)).contains(new CoachAiResponse("줄여볼까요?", null, null,
+                new CoachAiResponse.SavingGoalProposal(92L, "TRANSPORT", 60_000L)));
+        server.verify();
+    }
+
+    @Test
     void 완료_결과에_question이_와도_읽지_않는다() {
         expectAccepted();
         expectStatus("""
