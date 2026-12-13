@@ -103,6 +103,7 @@ public class UserService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ConsentChangeResponse changeConsent(Long userId, String itemValue, ConsentChangeRequest request) {
         ConsentChangeResponse response = self.getObject().saveConsentChange(userId, itemValue, request);
+        // 이미 철회한 뒤 다시 보내도 해제를 다시 한다. 남은 연동이 없으면 아무 일도 하지 않아 이전에 실패한 해제의 재시도가 된다
         boolean codefWithdrawn = response.item() == ConsentItem.CODEF && !request.agreed()
                 && Boolean.TRUE.equals(request.confirmed());
         if (codefWithdrawn) {
@@ -125,18 +126,24 @@ public class UserService {
 
         // 남은 필수 항목(CODEF) 철회는 영향을 먼저 안내하고, 재확인을 받은 뒤에만 저장한다
         boolean withdrawingRequired = withdrawing && item.isRequired();
-        ConsentChangeResponse.Impact impact = withdrawingRequired
-                ? new ConsentChangeResponse.Impact(true, LocalDate.now(KST).plusDays(DATA_DELETION_DAYS))
-                : null;
-        if (withdrawingRequired && !Boolean.TRUE.equals(request.confirmed())) {
-            boolean current = consentRepository.findFirstByUser_IdAndItemOrderByIdDesc(userId, item)
-                    .map(Consent::isAgreed)
-                    .orElse(false);
-            return new ConsentChangeResponse(item, current, impact);
+        if (withdrawingRequired) {
+            Consent latest = consentRepository.findFirstByUser_IdAndItemOrderByIdDesc(userId, item).orElse(null);
+            boolean current = latest != null && latest.isAgreed();
+            // 이미 철회했으면 새 행을 남기지 않는다. 다시 보내도 삭제 날짜가 밀리지 않게 처음 철회한 날로 안내한다
+            boolean alreadyWithdrawn = latest != null && !latest.isAgreed();
+            LocalDate withdrawnOn = alreadyWithdrawn && latest.getCreatedAt() != null
+                    ? latest.getCreatedAt().toLocalDate() : LocalDate.now(KST);
+            ConsentChangeResponse.Impact impact =
+                    new ConsentChangeResponse.Impact(true, withdrawnOn.plusDays(DATA_DELETION_DAYS));
+            if (alreadyWithdrawn || !Boolean.TRUE.equals(request.confirmed())) {
+                return new ConsentChangeResponse(item, current, impact);
+            }
+            consentRepository.save(toConsent(user, item, false));
+            return new ConsentChangeResponse(item, false, impact);
         }
 
         consentRepository.save(toConsent(user, item, request.agreed()));
-        return new ConsentChangeResponse(item, request.agreed(), impact);
+        return new ConsentChangeResponse(item, request.agreed(), null);
     }
 
     // 첫 조회 때 설정이 없으면 기본값으로 만든다 (회원가입 API가 붙으면 가입 시 생성으로 옮긴다)

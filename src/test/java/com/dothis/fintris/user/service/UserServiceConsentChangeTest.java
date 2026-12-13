@@ -3,6 +3,8 @@ package com.dothis.fintris.user.service;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.user.dto.ConsentChangeRequest;
+import com.dothis.fintris.user.dto.ConsentChangeResponse;
+import com.dothis.fintris.user.entity.Consent;
 import com.dothis.fintris.user.entity.ConsentItem;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.repository.ConsentRepository;
@@ -15,9 +17,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -60,5 +66,22 @@ class UserServiceConsentChangeTest {
 
         verify(consentRepository, never()).save(any());
         verify(linkedAccountService, never()).unlinkAll(any());
+    }
+
+    @Test
+    @DisplayName("이미 철회한 CODEF를 다시 철회하면 새 행을 남기지 않고 처음 철회한 날 기준 삭제일을 주고, 연동 해제는 다시 한다")
+    void repeatedCodefWithdrawalKeepsFirstDate() {
+        Consent withdrawn = Consent.builder().item(ConsentItem.CODEF).agreed(false)
+                .docVersion(ConsentItem.CURRENT_DOC_VERSION).build();
+        ReflectionTestUtils.setField(withdrawn, "createdAt", LocalDateTime.of(2026, 12, 1, 10, 0));
+        when(consentRepository.findFirstByUser_IdAndItemOrderByIdDesc(1L, ConsentItem.CODEF))
+                .thenReturn(Optional.of(withdrawn));
+
+        ConsentChangeResponse response = userService.changeConsent(1L, "CODEF",
+                new ConsentChangeRequest(false, ConsentItem.CURRENT_DOC_VERSION, true));
+
+        verify(consentRepository, never()).save(any());
+        assertThat(response.impact().dataDeletionDate()).isEqualTo(LocalDate.of(2026, 12, 31));
+        verify(linkedAccountService).unlinkAll(1L);
     }
 }
