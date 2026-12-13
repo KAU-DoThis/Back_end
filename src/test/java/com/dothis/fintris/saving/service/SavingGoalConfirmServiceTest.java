@@ -8,6 +8,8 @@ import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.entity.TransferReason;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.block.repository.BlockTransferRepository;
+import com.dothis.fintris.notification.entity.NotificationType;
+import com.dothis.fintris.notification.service.NotificationService;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.entity.CategoryType;
 import com.dothis.fintris.saving.entity.SavingGoal;
@@ -56,6 +58,7 @@ class SavingGoalConfirmServiceTest {
     @Mock WaitingFundRepository waitingFundRepository;
     @Mock LinkedAccountRepository linkedAccountRepository;
     @Mock SyncStateRegistry syncStateRegistry;
+    @Mock NotificationService notificationService;
     @InjectMocks SavingGoalConfirmService service;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -82,7 +85,8 @@ class SavingGoalConfirmServiceTest {
         SavingGoal goal = SavingGoal.builder().user(user).category(category).baseAmount(base).targetAmount(base / 2)
                 .startDate(START).endDate(end).activeKey(USER_ID + ":" + categoryId).build();
         ReflectionTestUtils.setField(goal, "id", id);
-        lenient().when(savingGoalService.spent(USER_ID, categoryId, START, end.plusDays(1))).thenReturn(actual);
+        lenient().when(savingGoalService.spent(USER_ID, categoryId, START, end.plusDays(1)))
+                .thenReturn(new SpentStats(actual, 5));
         return goal;
     }
 
@@ -115,9 +119,12 @@ class SavingGoalConfirmServiceTest {
         verify(blockTransferRepository).save(transfer.capture());
         assertThat(transfer.getValue().getReason()).isEqualTo(TransferReason.SAVING);
         assertThat(transfer.getValue().getAmount()).isEqualTo(87_000);
+        verify(notificationService).notify(user, NotificationType.SAVING_CONFIRMED,
+                "11월 절약분 87,000원이 확정됐어요", "생활비에서 꺼내 나눌 돈으로 옮겨 뒀어요. 어디에 쓸지 정해 주세요", 12L);
 
         assertThat(delivery.getStatus()).isEqualTo(SavingGoalStatus.CONFIRMED);
         assertThat(delivery.getActualAmount()).isEqualTo(80_000);
+        assertThat(delivery.getActualCount()).isEqualTo(5);
         assertThat(delivery.getConfirmedSaving()).isEqualTo(52_000);
         assertThat(delivery.getWaitingFundId()).isEqualTo(12L);
         assertThat(delivery.getActiveKey()).isNull();
@@ -159,6 +166,7 @@ class SavingGoalConfirmServiceTest {
         assertThat(delivery.getStatus()).isEqualTo(SavingGoalStatus.CONFIRMED);
         assertThat(delivery.getConfirmedSaving()).isZero();
         assertThat(delivery.getWaitingFundId()).isNull();
+        verify(notificationService, never()).notify(any(), any(), any(), any(), any());
     }
 
     @Test

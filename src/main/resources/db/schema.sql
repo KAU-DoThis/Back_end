@@ -323,18 +323,21 @@ CREATE TABLE saving_goals (
     saving_goal_id      BIGINT       NOT NULL AUTO_INCREMENT,
     user_id             BIGINT       NOT NULL,
     category_id         BIGINT       NOT NULL,
-    base_amount         BIGINT       NOT NULL COMMENT '직전 3개월 평균',
-    target_amount       BIGINT       NOT NULL,
-    actual_amount       BIGINT       NULL,
+    base_amount         BIGINT       NOT NULL COMMENT '기준 지출액 = 지난달 지출',
+    base_count          INT          NOT NULL DEFAULT 0 COMMENT '기준 횟수 = 지난달 결제 건수',
+    target_amount       BIGINT       NOT NULL COMMENT '목표 지출액. 횟수로 정했으면 서버가 계산',
+    target_count        INT          NULL COMMENT '목표 횟수. 금액으로만 정했으면 NULL',
+    actual_amount       BIGINT       NULL COMMENT '확정 때 실제 지출액',
+    actual_count        INT          NULL COMMENT '확정 때 실제 결제 횟수. 기록 전에 확정했으면 NULL',
     start_date          DATE         NOT NULL,
     end_date            DATE         NOT NULL,
-    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / CANCELED (ALLOCATED는 응답 때 정함)',
-    linked_block_id     BIGINT       NULL COMMENT '달성 시 배분할 목표형 블록',
-    suggestion_id       BIGINT       NULL COMMENT '어떤 절약 후보에서 만들었는지',
+    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / CANCELED (ALLOCATED는 응답 때 계산)',
+    linked_block_id     BIGINT       NULL COMMENT '확정 절약액을 먼저 채울 목표형 블록',
+    suggestion_id       BIGINT       NULL COMMENT '만든 절약 후보',
     confirmed_saving    BIGINT       NULL COMMENT '기준 - 실제 (0 미만이면 0)',
-    waiting_fund_id     BIGINT       NULL COMMENT '확정 때 만든 절약분 대기 자금. 옮길 돈이 없었으면 NULL',
+    waiting_fund_id     BIGINT       NULL COMMENT '확정 때 만든 절약분 나눌 돈',
     confirmed_at        DATETIME(6)  NULL,
-    active_key          VARCHAR(50)  NULL COMMENT '진행 중일 때만 "사용자ID:카테고리ID". 같은 카테고리 진행 중 목표 중복을 막는다',
+    active_key          VARCHAR(50)  NULL COMMENT '진행 중일 때만 "사용자ID:카테고리ID". 같은 카테고리 진행 중 목표 중복 방지',
     version             BIGINT       NOT NULL DEFAULT 0 COMMENT '@Version 낙관적 잠금',
     created_at          DATETIME(6)  NOT NULL,
     updated_at          DATETIME(6)  NOT NULL,
@@ -391,26 +394,53 @@ CREATE TABLE context_questions (
 -- 8. 알림 (F-09, F-10, F-22, F-25)
 -- ---------------------------------------------------------------------
 
+-- 알림 설정 (v4 9장 14 화면). 사용자당 한 행, 없으면 기본값으로 본다
+-- 받는 시간 기본값은 기능명세서 F-22(07~23시)를 따른다 (v4 13장 TBD)
 CREATE TABLE notification_settings (
-    notification_setting_id BIGINT      NOT NULL AUTO_INCREMENT,
-    user_id                 BIGINT      NOT NULL,
-    type                    VARCHAR(30) NOT NULL COMMENT 'CONTEXT / DAILY_GUIDE / ANOMALY / REPORT / PRODUCT',
-    enabled                 TINYINT(1)  NOT NULL DEFAULT 1,
-    quiet_start             TIME        NOT NULL DEFAULT '23:00:00',
-    quiet_end               TIME        NOT NULL DEFAULT '07:00:00',
-    daily_max               TINYINT     NOT NULL DEFAULT 5,
-    lock_screen_hide        TINYINT(1)  NOT NULL DEFAULT 0,
-    guide_time              TIME        NOT NULL DEFAULT '08:00:00',
-    created_at              DATETIME(6) NOT NULL,
-    updated_at              DATETIME(6) NOT NULL,
+    notification_setting_id       BIGINT      NOT NULL AUTO_INCREMENT,
+    user_id                       BIGINT      NOT NULL,
+    push_enabled                  TINYINT(1)  NOT NULL DEFAULT 1,
+    context_enabled               TINYINT(1)  NOT NULL DEFAULT 1,
+    context_frequency             VARCHAR(20) NOT NULL DEFAULT 'MAX_3_PER_DAY' COMMENT 'EACH_SYNC / MAX_3_PER_DAY / DAILY_DIGEST',
+    quiet_start                   TIME        NOT NULL DEFAULT '23:00:00',
+    quiet_end                     TIME        NOT NULL DEFAULT '07:00:00',
+    burn_rate_enabled             TINYINT(1)  NOT NULL DEFAULT 1,
+    fixed_shortage_enabled        TINYINT(1)  NOT NULL DEFAULT 1 COMMENT '긴급. 끌 때 한 번 확인받는다',
+    goal_behind_enabled           TINYINT(1)  NOT NULL DEFAULT 1,
+    saving_report_enabled         TINYINT(1)  NOT NULL DEFAULT 1,
+    marketing_enabled             TINYINT(1)  NOT NULL DEFAULT 0 COMMENT 'MARKETING 동의가 있어야 켤 수 있다',
+    daily_guide_time              TIME        NOT NULL DEFAULT '08:00:00',
+    lock_screen_hide_amount       TINYINT(1)  NOT NULL DEFAULT 0,
+    urgent_off_confirmed          TINYINT(1)  NOT NULL DEFAULT 0,
+    created_at                    DATETIME(6) NOT NULL,
+    updated_at                    DATETIME(6) NOT NULL,
     PRIMARY KEY (notification_setting_id),
-    UNIQUE KEY uk_notification_settings_user_type (user_id, type),
+    UNIQUE KEY uk_notification_settings_user (user_id),
     CONSTRAINT fk_notification_settings_user FOREIGN KEY (user_id) REFERENCES users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 알림함 (v4 9장). 30일이 지나면 지운다. 분류(경고·질문·소식)와 긴급 여부는 type으로 정한다
+CREATE TABLE notifications (
+    notification_id     BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id             BIGINT       NOT NULL,
+    type                VARCHAR(30)  NOT NULL COMMENT 'CONTEXT_QUESTION / BURN_RATE / GOAL_ACHIEVED / REPORT 등 (v4 9장)',
+    title               VARCHAR(255) NOT NULL,
+    body                VARCHAR(500) NULL,
+    ref_id              BIGINT       NULL COMMENT '눌렀을 때 열 대상 ID (질문이면 context_question_id)',
+    read_at             DATETIME(6)  NULL,
+    push_status         VARCHAR(10)  NULL COMMENT 'HELD(받지 않는 시간이라 미룸) / SENT / SKIPPED(설정·건수로 안 보냄) / FAILED',
+    pushed_at           DATETIME(6)  NULL,
+    created_at          DATETIME(6)  NOT NULL,
+    PRIMARY KEY (notification_id),
+    KEY idx_notifications_user_created (user_id, created_at),
+    KEY idx_notifications_push (push_status, created_at),
+    CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE notification_logs (
     notification_log_id BIGINT       NOT NULL AUTO_INCREMENT,
     user_id             BIGINT       NOT NULL,
+    notification_id     BIGINT       NULL COMMENT '보낸 알림. 알림이 30일 뒤 지워져도 기록은 남는다',
     type                VARCHAR(30)  NOT NULL,
     sent_at             DATETIME(6)  NOT NULL,
     delivered           TINYINT(1)   NOT NULL DEFAULT 0,
@@ -491,6 +521,46 @@ CREATE TABLE saving_suggestions (
     UNIQUE KEY uk_saving_suggestions_month (user_id, category_id, base_month),
     CONSTRAINT fk_saving_suggestions_user     FOREIGN KEY (user_id)     REFERENCES users (user_id),
     CONSTRAINT fk_saving_suggestions_category FOREIGN KEY (category_id) REFERENCES categories (category_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 금융상품 (F-24). 금융감독원 '금융상품 한눈에' 공시를 매달 받아 상품·저축 기간·금리 유형별로 한 행씩 저장한다
+CREATE TABLE products (
+    product_id          BIGINT        NOT NULL AUTO_INCREMENT,
+    type                VARCHAR(20)   NOT NULL COMMENT 'SAVINGS(적금)',
+    sector              VARCHAR(20)   NOT NULL COMMENT 'BANK(은행) / SAVINGS_BANK(저축은행)',
+    fin_co_no           VARCHAR(20)   NOT NULL COMMENT '금융회사 코드',
+    fin_prdt_cd         VARCHAR(50)   NOT NULL COMMENT '금융상품 코드',
+    institution         VARCHAR(100)  NOT NULL COMMENT '금융회사 이름',
+    name                VARCHAR(200)  NOT NULL,
+    term_months         INT           NOT NULL COMMENT '저축 기간(개월)',
+    rate_type           VARCHAR(10)   NOT NULL COMMENT 'SIMPLE(단리) / COMPOUND(복리)',
+    reserve_type        VARCHAR(10)   NOT NULL COMMENT 'FIXED(정액적립식) / FREE(자유적립식)',
+    base_rate           DECIMAL(5,2)  NOT NULL COMMENT '기본 금리(연 %, 세전)',
+    max_rate            DECIMAL(5,2)  NULL COMMENT '우대 조건을 모두 채웠을 때 최고 금리(연 %, 세전)',
+    conditions          TEXT          NULL COMMENT '우대 조건 원문',
+    join_way            VARCHAR(255)  NULL,
+    join_member         VARCHAR(255)  NULL COMMENT '가입 대상 원문',
+    join_restricted     TINYINT(1)    NOT NULL COMMENT '공시의 가입 제한(서민전용·일부제한)이 있는지',
+    max_limit           BIGINT        NULL COMMENT '최고 한도(원). 없으면 NULL',
+    base_date           DATE          NOT NULL COMMENT '금리 기준일(공시 시작일)',
+    created_at          DATETIME(6)   NOT NULL,
+    updated_at          DATETIME(6)   NOT NULL,
+    PRIMARY KEY (product_id),
+    UNIQUE KEY uk_products_option (type, fin_co_no, fin_prdt_cd, term_months, rate_type, reserve_type),
+    KEY idx_products_type_term (type, term_months)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 상품 비교 조회 기록 (F-24, KPI). 상품은 매달 다시 받으며 지워질 수 있어 product_id에 FK를 걸지 않는다
+CREATE TABLE product_view_events (
+    product_view_event_id BIGINT      NOT NULL AUTO_INCREMENT,
+    user_id               BIGINT      NOT NULL,
+    block_id              BIGINT      NOT NULL,
+    product_id            BIGINT      NOT NULL,
+    viewed_at             DATETIME(6) NOT NULL,
+    PRIMARY KEY (product_view_event_id),
+    KEY idx_product_view_events_user (user_id),
+    CONSTRAINT fk_product_view_events_user  FOREIGN KEY (user_id)  REFERENCES users (user_id),
+    CONSTRAINT fk_product_view_events_block FOREIGN KEY (block_id) REFERENCES blocks (block_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------

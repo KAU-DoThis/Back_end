@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 // 초불이의 방 입장과 메시지 전달. 대화 기록은 AI 서버가 저장하고, 백엔드는 저장하지 않는다
-// AI 호출(최대 15초) 동안 DB 트랜잭션을 잡지 않도록 이 클래스에는 @Transactional을 두지 않는다
+// AI 응답 대기(최대 40초) 동안 DB 트랜잭션을 잡지 않도록 이 클래스에는 @Transactional을 두지 않는다
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -32,6 +32,11 @@ public class CoachChatService {
             "안녕하세요! 오늘은 뭘 도와드릴까요?",
             "어서 오세요. 블록 옮기기든 궁금한 거든 말해 주세요.",
             "왔군요! 오늘 돈 관리, 같이 살펴볼까요?");
+    // TBD(기획): 추천 질문. 입장이 느려지지 않도록 AI를 부르지 않고 고정 질문을 쓴다 (AI 담당과 협의)
+    static final List<String> SUGGESTIONS = List.of(
+            "이번 달 생활비 얼마 남았어?",
+            "어디서 돈을 아낄 수 있을까?",
+            "여행 블록에서 생활비로 5만원 옮겨줘");
     static final String AI_UNAVAILABLE_TEXT = "초불이가 잠깐 자리를 비웠어요. 블록 옮기기는 블록 화면에서 할 수 있어요.";
     static final String TRANSFER_RETRY_TEXT = "어느 블록에서 어디로 얼마를 옮길지 다시 말해 주세요.";
 
@@ -42,16 +47,21 @@ public class CoachChatService {
 
     public CoachRoomResponse enter() {
         String greeting = GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size()));
-        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting);
+        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS);
     }
 
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {
-        CoachAiRequest aiRequest = new CoachAiRequest(userId, request.sessionId(), request.text(),
-                blockService.getBlocks(userId, null), waitingFundService.getWaitingFunds(userId));
+        // 메시지마다 새 requestId를 쓴다. 같은 방에서 진행 중인 Job이 있으면 AI가 그 Job에 이어 받는다
+        CoachAiRequest aiRequest = new CoachAiRequest(userId, request.sessionId(), UUID.randomUUID().toString(),
+                request.text(), blockService.getBlocks(userId, null), waitingFundService.getWaitingFunds(userId));
 
         Optional<CoachAiResponse> reply = coachAiClient.chat(aiRequest);
         if (reply.isEmpty()) {
             return new CoachMessageResponse(AI_UNAVAILABLE_TEXT, null, false);
+        }
+        CoachAiResponse.Question question = reply.get().question();
+        if (question != null) {
+            return new CoachMessageResponse(reply.get().text(), null, true, question.choices(), question.allowFreeText());
         }
         CoachAiResponse.Transfer transfer = reply.get().transfer();
         if (transfer == null) {
