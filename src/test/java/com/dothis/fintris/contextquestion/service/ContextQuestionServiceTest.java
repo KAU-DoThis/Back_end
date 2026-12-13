@@ -5,6 +5,7 @@ import com.dothis.fintris.category.entity.CategoryType;
 import com.dothis.fintris.category.repository.CategoryRepository;
 import com.dothis.fintris.contextquestion.code.ContextQuestionErrorCode;
 import com.dothis.fintris.contextquestion.dto.ContextAnswerResponse;
+import com.dothis.fintris.contextquestion.dto.ContextQuestionResponse;
 import com.dothis.fintris.contextquestion.entity.ContextQuestion;
 import com.dothis.fintris.contextquestion.entity.QuestionStatus;
 import com.dothis.fintris.contextquestion.entity.QuestionType;
@@ -213,6 +214,23 @@ class ContextQuestionServiceTest {
 
         assertThat(response.transaction().dutchPay().dutchPayId()).isEqualTo(7L);
         assertThat(response.transaction().dutchPay().myShare()).isEqualTo(15_000L);
+    }
+
+    @Test
+    @DisplayName("선택지 이름은 카테고리 이름, 더치페이는 정해 둔 문구로 준다")
+    void optionLabels() {
+        ContextQuestion question = ContextQuestion.builder().user(user(USER_ID))
+                .transaction(transaction(TransactionStatus.NEEDS_REVIEW)).type(QuestionType.UNKNOWN_ITEM)
+                .options(List.of("LIVING", "DUTCH_PAY")).build();
+        when(contextQuestionRepository.findAllByUser_IdAndStatusInOrderByTransaction_OccurredAtDesc(
+                USER_ID, List.of(QuestionStatus.ANSWERED))).thenReturn(List.of(question));
+        when(categoryRepository.findAllByOrderByDisplayOrderAsc()).thenReturn(List.of(living()));
+
+        List<ContextQuestionResponse.Option> options =
+                service.getQuestions(USER_ID, QuestionStatus.ANSWERED).getFirst().options();
+
+        assertThat(options).containsExactly(new ContextQuestionResponse.Option("LIVING", "생활/생필품"),
+                new ContextQuestionResponse.Option("DUTCH_PAY", "나눠서 냄 (더치페이)"));
     }
 
     @Test
