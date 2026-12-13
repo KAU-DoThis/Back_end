@@ -109,7 +109,7 @@ class BlockDetailServiceTest {
                 .isDefault(true).startDate(today.withDayOfMonth(1)).dueDate(today)
                 .rule(new BlockRule(1_500_000L, 1, null, null, null, null, null)).displayOrder(1).build());
         when(blockStatusService.judge(living)).thenReturn(new BlockStatusJudge.Judgement(
-                BlockStatus.CAUTION, "소진 빠름", "기간의 33%가 지났는데 50%를 썼어요. 계획보다 17%p 빨라요."));
+                BlockStatus.CAUTION, "소진 빠름", "30일 중 10일이 지났는데 벌써 50%를 썼어요."));
         when(transactionRepository.sumBlockSpent(eq(10L), any(), any())).thenReturn(new BlockSpent(0L, 0L));
 
         BlockDetailResponse response = service.getDetail(USER_ID, 10L);
@@ -117,7 +117,7 @@ class BlockDetailServiceTest {
         assertThat(response.block().status()).isEqualTo(BlockStatus.CAUTION);
         assertThat(response.block().statusLabel()).isEqualTo("주의");
         assertThat(response.block().statusSubLabel()).isEqualTo("소진 빠름");
-        assertThat(response.statusReason()).isEqualTo("기간의 33%가 지났는데 50%를 썼어요. 계획보다 17%p 빨라요.");
+        assertThat(response.statusReason()).isEqualTo("30일 중 10일이 지났는데 벌써 50%를 썼어요.");
         assertThat(response.actions()).containsExactly("OPEN_SAVING_SUGGESTIONS", "FILL_FROM_OTHER");
     }
 

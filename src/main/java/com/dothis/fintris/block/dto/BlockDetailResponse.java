@@ -92,8 +92,8 @@ public record BlockDetailResponse(
 
     @Schema(description = "소진 속도 (계획 대비 실제 누적)")
     public record Burn(
-            @Schema(description = "오늘 기준 (실제 − 계획) ÷ 계획 × 100. 양수면 계획보다 빨리 씀", example = "17") Integer paceDiffRate,
-            @Schema(example = "계획보다 17% 빠름") String paceLabel,
+            @Schema(description = "오늘 기준 (실제 − 계획) ÷ 계획 × 100. 양수면 계획보다 더 씀", example = "17") Integer paceDiffRate,
+            @Schema(example = "계획보다 17% 더 쓰는 중") String paceLabel,
             @Schema(description = "기간 시작부터 오늘까지 쓴 돈", example = "550000") long actualSpent,
             @Schema(description = "기간 시작부터 오늘까지 하루 한 점") List<BurnPoint> series,
             @Schema(description = "지금 속도면 잔액이 바닥나는 날. 기간 안에 안 바닥나면 null", example = "2026-10-28")
