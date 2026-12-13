@@ -190,7 +190,8 @@ public class SavingGoalService {
     }
 
     // 소비 분석과 같은 조건(취소·소비 제외 거래 빼고 출금만)으로 센 카테고리 지출과 결제 건수. to는 포함하지 않는다
-    SpentStats spent(Long userId, Long categoryId, LocalDate from, LocalDate to) {
+    // 다른 서비스가 프록시로 부르므로 public으로 둔다 (package-private이면 프록시에서 필드가 비어 있다)
+    public SpentStats spent(Long userId, Long categoryId, LocalDate from, LocalDate to) {
         return transactionRepository.sumSpentByCategory(userId, from.atStartOfDay(), to.atStartOfDay()).stream()
                 .filter(row -> categoryId.equals(row.categoryId()))
                 .findFirst()
