@@ -4,9 +4,16 @@ import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.code.AccountErrorCode;
 import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
+import com.dothis.fintris.block.entity.Block;
+import com.dothis.fintris.block.entity.BlockTransfer;
+import com.dothis.fintris.block.repository.BlockTransferRepository;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.entity.CategoryType;
 import com.dothis.fintris.category.repository.CategoryRepository;
+import com.dothis.fintris.contextquestion.entity.ContextQuestion;
+import com.dothis.fintris.contextquestion.entity.QuestionStatus;
+import com.dothis.fintris.contextquestion.entity.QuestionType;
+import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.code.TransactionErrorCode;
 import com.dothis.fintris.transaction.dto.TransactionListFilter;
@@ -20,10 +27,15 @@ import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.transaction.entity.TransactionSource;
 import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.transaction.repository.DayTotal;
+import com.dothis.fintris.dutchpay.entity.DutchPay;
+import com.dothis.fintris.dutchpay.entity.DutchPayTransaction;
+import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
+import com.dothis.fintris.dutchpay.service.DutchPayRecalculator;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.transaction.repository.TransactionTotals;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
+import com.dothis.fintris.waitingfund.entity.WaitingFund;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -57,9 +69,13 @@ class TransactionServiceTest {
     private static final Long TRANSACTION_ID = 101L;
 
     @Mock TransactionRepository transactionRepository;
+    @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
+    @Mock DutchPayRecalculator dutchPayRecalculator;
     @Mock LinkedAccountRepository linkedAccountRepository;
     @Mock CategoryRepository categoryRepository;
     @Mock BlockReflector blockReflector;
+    @Mock ContextQuestionRepository contextQuestionRepository;
+    @Mock BlockTransferRepository blockTransferRepository;
     @InjectMocks TransactionService service;
 
     private User user(Long id) {
@@ -84,6 +100,22 @@ class TransactionServiceTest {
     private void given(Transaction transaction) {
         ReflectionTestUtils.setField(transaction, "id", TRANSACTION_ID);
         when(transactionRepository.findById(TRANSACTION_ID)).thenReturn(Optional.of(transaction));
+    }
+
+    @Test
+    @DisplayName("더치페이에 묶인 거래는 금액은 그대로 두고 더치페이 ID와 내 몫을 같이 돌려준다")
+    void dutchPayLinked() {
+        Transaction transaction = transaction(user(USER_ID)).build();
+        given(transaction);
+        DutchPay dutchPay = DutchPay.builder().user(user(USER_ID)).build();
+        ReflectionTestUtils.setField(dutchPay, "id", 7L);
+        when(dutchPayTransactionRepository.findByTransaction_Id(TRANSACTION_ID)).thenReturn(Optional.of(
+                DutchPayTransaction.builder().dutchPay(dutchPay).transaction(transaction).myShare(15_000L).build()));
+
+        TransactionResponse response = service.getTransaction(USER_ID, TRANSACTION_ID);
+
+        assertThat(response.dutchPay()).isEqualTo(new TransactionResponse.DutchPayItem(7L, 15_000L));
+        assertThat(response.amount()).isEqualTo(38_000L);
     }
 
     @Test
@@ -199,6 +231,97 @@ class TransactionServiceTest {
                 .containsExactly(3L, 2L);
         assertThat(response.hasNext()).isTrue();
         assertThat(response.pendingQuestion()).isNull();
+        assertThat(response.pendingQuestion()).isNull();
+    }
+
+    private static BlockTransfer allocation(long blockId, LocalDateTime at) {
+        Block block = Block.builder().id(blockId).build();
+        BlockTransfer transfer = BlockTransfer.builder().toBlock(block)
+                .fromWaitingFund(WaitingFund.builder().build()).amount(10_000L).build();
+        ReflectionTestUtils.setField(transfer, "createdAt", at);
+        return transfer;
+    }
+
+    @Test
+    @DisplayName("나눌 돈을 블록에 나눈 날은 배분 기록을 하루 한 항목으로 넣고, 거래가 없는 날도 보여 준다")
+    void allocationItems() {
+        Transaction older = at(1L, LocalDateTime.of(2026, 10, 10, 12, 0));
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+                .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new SliceImpl<>(List.of(older), PageRequest.of(0, 30), false));
+        when(blockTransferRepository.findAllocations(USER_ID, OCT_1, NOV_1, null)).thenReturn(List.of(
+                allocation(1L, LocalDateTime.of(2026, 10, 1, 9, 0)),
+                allocation(2L, LocalDateTime.of(2026, 10, 1, 9, 0)),
+                allocation(2L, LocalDateTime.of(2026, 10, 1, 9, 5))));
+        when(transactionRepository.sumByDay(USER_ID, OCT_1, LocalDateTime.of(2026, 10, 11, 0, 0), null, null, null))
+                .thenReturn(List.of(new DayTotal(LocalDate.of(2026, 10, 10), 30_800L)));
+
+        TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
+                TransactionListFilter.ALL, 0, 30);
+
+        assertThat(response.days()).extracting(TransactionListResponse.Day::date)
+                .containsExactly(LocalDate.of(2026, 10, 10), LocalDate.of(2026, 10, 1));
+        TransactionListResponse.Day first = response.days().getLast();
+        assertThat(first.dayTotal()).isZero();
+        assertThat(first.items()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(TransactionListResponse.ItemKind.ALLOCATION);
+            assertThat(item.allocation()).isEqualTo(new TransactionListResponse.Allocation("10월 블록 배분", 2,
+                    TransactionService.ALLOCATION_NOTE));
+        });
+    }
+
+    @Test
+    @DisplayName("다음 페이지는 앞 페이지 마지막 거래 날짜까지의 배분 기록만 맡아 같은 날이 두 번 나오지 않는다")
+    void allocationRangeOnNextPage() {
+        Transaction last = at(5L, LocalDateTime.of(2026, 10, 14, 9, 0));
+        Transaction mid = at(4L, LocalDateTime.of(2026, 10, 12, 9, 0));
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+                .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(),
+                eq(PageRequest.of(1, 2)))).thenReturn(new SliceImpl<>(List.of(mid), PageRequest.of(1, 2), true));
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(),
+                eq(PageRequest.of(1, 1)))).thenReturn(new SliceImpl<>(List.of(last), PageRequest.of(1, 1), true));
+
+        service.getTransactions(USER_ID, OCTOBER, null, null, TransactionListFilter.ALL, 1, 2);
+
+        verify(blockTransferRepository).findAllocations(USER_ID, LocalDateTime.of(2026, 10, 13, 0, 0),
+                LocalDateTime.of(2026, 10, 15, 0, 0), null);
+    }
+
+    @Test
+    @DisplayName("계좌나 확인 필요로 볼 때는 배분 기록을 넣지 않는다")
+    void noAllocationWhenFiltered() {
+        when(transactionRepository.sumTotals(any(), any(), any(), any(), any()))
+                .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
+        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 30), false));
+
+        service.getTransactions(USER_ID, OCTOBER, null, null, TransactionListFilter.NEEDS_REVIEW, 0, 30);
+
+        verify(blockTransferRepository, never()).findAllocations(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("답하지 않은 맥락 질문이 있으면 가장 최근 것을 목록 위에 띄운다")
+    void getTransactionsWithPendingQuestion() {
+        Transaction transaction = transaction(user(USER_ID)).build();
+        ContextQuestion question = ContextQuestion.builder().user(user(USER_ID)).transaction(transaction)
+                .type(QuestionType.UNKNOWN_ITEM).options(List.of("LIVING", "ETC")).build();
+        ReflectionTestUtils.setField(question, "id", 55L);
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+                .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 20), false));
+        when(contextQuestionRepository.findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
+                eq(USER_ID), eq(QuestionStatus.OPEN), any())).thenReturn(Optional.of(question));
+
+        TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
+                TransactionListFilter.ALL, 0, 20);
+
+        assertThat(response.pendingQuestion().questionId()).isEqualTo(55L);
+        assertThat(response.pendingQuestion().text()).endsWith("네이버페이 38,000원, 무엇을 샀어요?");
+        assertThat(response.pendingQuestion().subText()).isEqualTo("답해주면 소비 분석이 정확해져요");
     }
 
     @Test

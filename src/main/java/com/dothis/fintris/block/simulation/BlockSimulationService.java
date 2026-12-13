@@ -151,8 +151,8 @@ public class BlockSimulationService {
         }
     }
 
-    // [부족한 만큼] 버튼 값: 받는 블록이 이번 기간에 채워야 할 금액 중 모자란 만큼
-    private long shortfall(Block block, LocalDate today) {
+    // [부족한 만큼] 버튼 값: 받는 블록이 이번 기간에 채워야 할 금액 중 모자란 만큼. 배분 초기값(allocation-draft)도 같은 값을 쓴다
+    public long shortfall(Block block, LocalDate today) {
         BlockRule rule = block.getRule();
         if (rule == null) {
             return 0;

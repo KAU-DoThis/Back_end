@@ -7,10 +7,12 @@ import com.dothis.fintris.block.entity.BlockTransfer;
 import com.dothis.fintris.block.entity.TransferReason;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.block.repository.BlockTransferRepository;
+import com.dothis.fintris.block.service.BlockStatusService;
 import com.dothis.fintris.block.service.BlockTransferService;
 import com.dothis.fintris.block.simulation.BlockSimulationService;
 import com.dothis.fintris.block.simulation.SimulateRequest;
 import com.dothis.fintris.global.exception.GeneralException;
+import com.dothis.fintris.notification.service.GoalDetector;
 import com.dothis.fintris.waitingfund.code.WaitingFundErrorCode;
 import com.dothis.fintris.waitingfund.dto.AllocationRequest;
 import com.dothis.fintris.waitingfund.dto.AllocationResponse;
@@ -38,6 +40,8 @@ public class WaitingFundAllocationService {
     private final BlockTransferService blockTransferService;
     private final BlockRepository blockRepository;
     private final BlockTransferRepository blockTransferRepository;
+    private final BlockStatusService blockStatusService;
+    private final GoalDetector goalDetector;
 
     @Transactional
     public AllocationResponse allocate(Long userId, Long waitingFundId, AllocationRequest request) {
@@ -77,6 +81,7 @@ public class WaitingFundAllocationService {
         for (Map.Entry<Long, Long> entry : simulation.blockDeltas().entrySet()) {
             Block block = simulation.blocks().get(entry.getKey());
             block.deposit(entry.getValue());
+            goalDetector.checkAchieved(block);
             transfers.add(BlockTransfer.builder()
                     .fromWaitingFund(fund)
                     .toBlock(block)
@@ -92,7 +97,8 @@ public class WaitingFundAllocationService {
         return new AllocationResponse(
                 new AllocationResponse.FundBalance(fund.getId(), fund.getAmount()),
                 simulation.blockDeltas().keySet().stream()
-                        .map(id -> TransferResponse.BlockBalance.from(simulation.blocks().get(id)))
+                        .map(id -> simulation.blocks().get(id))
+                        .map(block -> TransferResponse.BlockBalance.from(block, blockStatusService.judge(block).status()))
                         .toList(),
                 blockTransferService.dailyGuide(userId));
     }

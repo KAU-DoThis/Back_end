@@ -17,7 +17,6 @@
 --
 -- TBD
 --  - linked_accounts를 connections / linked_accounts로 나눌지 → 지금은 한 테이블
---  - saving_suggestions 저장 여부 → 맨 아래 주석으로만 둠
 --  - user_settings.nickname 필요 여부 → NULL 허용으로 둠
 -- =====================================================================
 
@@ -211,6 +210,7 @@ CREATE TABLE waiting_funds (
     updated_at            DATETIME(6)  NOT NULL,
     PRIMARY KEY (waiting_fund_id),
     KEY idx_waiting_funds_user_amount (user_id, amount),
+    KEY idx_waiting_funds_source_transaction (source_transaction_id),
     CONSTRAINT fk_waiting_funds_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -242,7 +242,7 @@ CREATE TABLE transactions (
     occurred_at         DATETIME(6)   NOT NULL,
     amount              BIGINT        NOT NULL,
     direction           VARCHAR(5)    NOT NULL COMMENT 'IN / OUT',
-    merchant_or_payee   VARCHAR(255)  NULL COMMENT '카드=가맹점명(resMemberStoreName), 은행=적요(resAccountDesc3)만. 수취인은 마스킹(김OO)',
+    merchant_or_payee   VARCHAR(255)  NULL COMMENT '카드=가맹점명(resMemberStoreName), 은행=적요(resAccountDesc3)만. 받는 사람 이름도 마스킹하지 않는다',
     merchant_type       VARCHAR(100)  NULL COMMENT '[v5] 카드 가맹점 업종(resMemberStoreType). 은행·현금은 NULL. AI 재분류 때 다시 보냄',
     balance_after       BIGINT        NULL COMMENT 'AI로 보내지 않음',
     source              VARCHAR(20)   NOT NULL COMMENT 'CODEF / NOTIFICATION / MANUAL',
@@ -254,8 +254,10 @@ CREATE TABLE transactions (
     classified_by       VARCHAR(10)   NULL COMMENT 'AUTO / USER / RULE. [v5] NULL = AI 분류 전(서버 다운 등) → 다음 동기화 때 재분류 대상',
     block_id            BIGINT        NULL COMMENT '미반영 NULL',
     block_amount        BIGINT        NULL COMMENT '반영 블록에서 실제로 뺀 금액. 블록이 0에서 멈추면 거래 금액보다 작다. 되돌릴 때 이만큼만 돌려준다 (F-21)',
+    fund_amount         BIGINT        NULL COMMENT '블록이 0에서 멈춰 모자란 금액 중 나눌 돈에서 뺀 금액. 되돌릴 때 나눌 돈(남은 돈)으로 돌려준다 (#59)',
     excluded            TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '소비 제외: 입금·카드대금·현금 인출·본인 계좌 이동(AI excluded 또는 BE 판정)',
     is_canceled         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT 'resCancelYN=1 또는 KB 취소전표(음수). 부분취소는 amount에서 차감',
+    saving_included     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '야근으로 답해 절약 후보에서 뺀 거래를 사용자가 다시 넣음 (F-02)',
     external_key        VARCHAR(255)  NULL COMMENT '[v5] CODEF 중복 판정 키. 카드=기관+승인번호+승인일시, 은행=계좌+거래일시+금액+적요 해시. 취소 건은 같은 키로 기존 행 갱신',
     created_at          DATETIME(6)   NOT NULL,
     updated_at          DATETIME(6)   NOT NULL,
@@ -283,6 +285,38 @@ CREATE TABLE receivables (
     CONSTRAINT fk_receivables_transaction FOREIGN KEY (transaction_id) REFERENCES transactions (transaction_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 더치페이 (N-06). 거래는 그대로 두고, 묶인 결제·받은 돈은 여기서만 연결한다
+CREATE TABLE dutch_pays (
+    dutch_pay_id        BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id             BIGINT       NOT NULL,
+    my_share            BIGINT       NULL COMMENT '사용자가 정한 내 몫 합. NULL이면 결제 합 - 받은 돈(0 밑으로는 안 감)',
+    waiting_fund_id     BIGINT       NULL COMMENT '받은 돈 중 블록에 돌려놓고 남은 돈을 넣은 나눌 돈',
+    buffer_amount       BIGINT       NULL COMMENT '그 나눌 돈에 넣은 금액. 수정·해제 때 이만큼 되돌린다',
+    version             BIGINT       NOT NULL DEFAULT 0 COMMENT '@Version 낙관적 잠금',
+    created_at          DATETIME(6)  NOT NULL,
+    updated_at          DATETIME(6)  NOT NULL,
+    PRIMARY KEY (dutch_pay_id),
+    KEY idx_dutch_pays_user (user_id),
+    CONSTRAINT fk_dutch_pays_user         FOREIGN KEY (user_id)         REFERENCES users (user_id),
+    CONSTRAINT fk_dutch_pays_waiting_fund FOREIGN KEY (waiting_fund_id) REFERENCES waiting_funds (waiting_fund_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE dutch_pay_transactions (
+    dutch_pay_transaction_id BIGINT      NOT NULL AUTO_INCREMENT,
+    dutch_pay_id             BIGINT      NOT NULL,
+    transaction_id           BIGINT      NOT NULL COMMENT '결제(OUT) 또는 받은 돈(IN). 거래 하나는 더치페이 하나에만',
+    my_share                 BIGINT      NULL COMMENT '결제 건의 내 몫(받은 돈을 결제 금액 비율로 뺀 값). 받은 돈 건은 NULL',
+    block_id                 BIGINT      NULL COMMENT '결제 건에서 받은 돈을 돌려놓은 블록(그 결제가 반영된 블록). 블록 미반영·받은 돈 건은 NULL',
+    returned_amount          BIGINT      NULL COMMENT '그 블록에 돌려놓은 금액(결제 금액 - 내 몫). 수정·해제 때 이만큼 되돌린다',
+    created_at               DATETIME(6) NOT NULL,
+    PRIMARY KEY (dutch_pay_transaction_id),
+    UNIQUE KEY uk_dutch_pay_transactions_transaction (transaction_id),
+    KEY idx_dutch_pay_transactions_dutch_pay (dutch_pay_id),
+    CONSTRAINT fk_dutch_pay_transactions_dutch_pay   FOREIGN KEY (dutch_pay_id)   REFERENCES dutch_pays (dutch_pay_id),
+    CONSTRAINT fk_dutch_pay_transactions_transaction FOREIGN KEY (transaction_id) REFERENCES transactions (transaction_id),
+    CONSTRAINT fk_dutch_pay_transactions_block       FOREIGN KEY (block_id)       REFERENCES blocks (block_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------
 -- 6. 절약 목표 (F-03, F-05)
 -- ---------------------------------------------------------------------
@@ -291,17 +325,26 @@ CREATE TABLE saving_goals (
     saving_goal_id      BIGINT       NOT NULL AUTO_INCREMENT,
     user_id             BIGINT       NOT NULL,
     category_id         BIGINT       NOT NULL,
-    base_amount         BIGINT       NOT NULL COMMENT '직전 3개월 평균',
-    target_amount       BIGINT       NOT NULL,
-    actual_amount       BIGINT       NULL,
+    base_amount         BIGINT       NOT NULL COMMENT '기준 지출액 = 지난달 지출',
+    base_count          INT          NOT NULL DEFAULT 0 COMMENT '기준 횟수 = 지난달 결제 건수',
+    target_amount       BIGINT       NOT NULL COMMENT '목표 지출액. 횟수로 정했으면 서버가 계산',
+    target_count        INT          NULL COMMENT '목표 횟수. 금액으로만 정했으면 NULL',
+    actual_amount       BIGINT       NULL COMMENT '확정 때 실제 지출액',
+    actual_count        INT          NULL COMMENT '확정 때 실제 결제 횟수. 기록 전에 확정했으면 NULL',
     start_date          DATE         NOT NULL,
     end_date            DATE         NOT NULL,
-    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / ALLOCATED',
-    linked_block_id     BIGINT       NULL COMMENT '달성 시 배분할 목표형 블록',
+    status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / CONFIRMED / CANCELED (ALLOCATED는 응답 때 계산)',
+    linked_block_id     BIGINT       NULL COMMENT '확정 절약액을 먼저 채울 목표형 블록',
+    suggestion_id       BIGINT       NULL COMMENT '만든 절약 후보',
     confirmed_saving    BIGINT       NULL COMMENT '기준 - 실제 (0 미만이면 0)',
+    waiting_fund_id     BIGINT       NULL COMMENT '확정 때 만든 절약분 나눌 돈',
+    confirmed_at        DATETIME(6)  NULL,
+    active_key          VARCHAR(50)  NULL COMMENT '진행 중일 때만 "사용자ID:카테고리ID". 같은 카테고리 진행 중 목표 중복 방지',
+    version             BIGINT       NOT NULL DEFAULT 0 COMMENT '@Version 낙관적 잠금',
     created_at          DATETIME(6)  NOT NULL,
     updated_at          DATETIME(6)  NOT NULL,
     PRIMARY KEY (saving_goal_id),
+    UNIQUE KEY uk_saving_goals_active_key (active_key),
     KEY idx_saving_goals_user_status (user_id, status),
     CONSTRAINT fk_saving_goals_user     FOREIGN KEY (user_id)         REFERENCES users (user_id),
     CONSTRAINT fk_saving_goals_category FOREIGN KEY (category_id)     REFERENCES categories (category_id),
@@ -353,26 +396,53 @@ CREATE TABLE context_questions (
 -- 8. 알림 (F-09, F-10, F-22, F-25)
 -- ---------------------------------------------------------------------
 
+-- 알림 설정 (v4 9장 14 화면). 사용자당 한 행, 없으면 기본값으로 본다
+-- 받는 시간 기본값은 기능명세서 F-22(07~23시)를 따른다 (v4 13장 TBD)
 CREATE TABLE notification_settings (
-    notification_setting_id BIGINT      NOT NULL AUTO_INCREMENT,
-    user_id                 BIGINT      NOT NULL,
-    type                    VARCHAR(30) NOT NULL COMMENT 'CONTEXT / DAILY_GUIDE / ANOMALY / REPORT / PRODUCT',
-    enabled                 TINYINT(1)  NOT NULL DEFAULT 1,
-    quiet_start             TIME        NOT NULL DEFAULT '23:00:00',
-    quiet_end               TIME        NOT NULL DEFAULT '07:00:00',
-    daily_max               TINYINT     NOT NULL DEFAULT 5,
-    lock_screen_hide        TINYINT(1)  NOT NULL DEFAULT 0,
-    guide_time              TIME        NOT NULL DEFAULT '08:00:00',
-    created_at              DATETIME(6) NOT NULL,
-    updated_at              DATETIME(6) NOT NULL,
+    notification_setting_id       BIGINT      NOT NULL AUTO_INCREMENT,
+    user_id                       BIGINT      NOT NULL,
+    push_enabled                  TINYINT(1)  NOT NULL DEFAULT 1,
+    context_enabled               TINYINT(1)  NOT NULL DEFAULT 1,
+    context_frequency             VARCHAR(20) NOT NULL DEFAULT 'MAX_3_PER_DAY' COMMENT 'EACH_SYNC / MAX_3_PER_DAY / DAILY_DIGEST',
+    quiet_start                   TIME        NOT NULL DEFAULT '23:00:00',
+    quiet_end                     TIME        NOT NULL DEFAULT '07:00:00',
+    burn_rate_enabled             TINYINT(1)  NOT NULL DEFAULT 1,
+    fixed_shortage_enabled        TINYINT(1)  NOT NULL DEFAULT 1 COMMENT '긴급. 끌 때 한 번 확인받는다',
+    goal_behind_enabled           TINYINT(1)  NOT NULL DEFAULT 1,
+    saving_report_enabled         TINYINT(1)  NOT NULL DEFAULT 1,
+    marketing_enabled             TINYINT(1)  NOT NULL DEFAULT 0 COMMENT 'MARKETING 동의가 있어야 켤 수 있다',
+    daily_guide_time              TIME        NOT NULL DEFAULT '08:00:00',
+    lock_screen_hide_amount       TINYINT(1)  NOT NULL DEFAULT 0,
+    urgent_off_confirmed          TINYINT(1)  NOT NULL DEFAULT 0,
+    created_at                    DATETIME(6) NOT NULL,
+    updated_at                    DATETIME(6) NOT NULL,
     PRIMARY KEY (notification_setting_id),
-    UNIQUE KEY uk_notification_settings_user_type (user_id, type),
+    UNIQUE KEY uk_notification_settings_user (user_id),
     CONSTRAINT fk_notification_settings_user FOREIGN KEY (user_id) REFERENCES users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 알림함 (v4 9장). 30일이 지나면 지운다. 분류(경고·질문·소식)와 긴급 여부는 type으로 정한다
+CREATE TABLE notifications (
+    notification_id     BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id             BIGINT       NOT NULL,
+    type                VARCHAR(30)  NOT NULL COMMENT 'CONTEXT_QUESTION / BURN_RATE / GOAL_ACHIEVED / REPORT 등 (v4 9장)',
+    title               VARCHAR(255) NOT NULL,
+    body                VARCHAR(500) NULL,
+    ref_id              BIGINT       NULL COMMENT '눌렀을 때 열 대상 ID (질문이면 context_question_id)',
+    read_at             DATETIME(6)  NULL,
+    push_status         VARCHAR(10)  NULL COMMENT 'HELD(받지 않는 시간이라 미룸) / SENT / SKIPPED(설정·건수로 안 보냄) / FAILED',
+    pushed_at           DATETIME(6)  NULL,
+    created_at          DATETIME(6)  NOT NULL,
+    PRIMARY KEY (notification_id),
+    KEY idx_notifications_user_created (user_id, created_at),
+    KEY idx_notifications_push (push_status, created_at),
+    CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE notification_logs (
     notification_log_id BIGINT       NOT NULL AUTO_INCREMENT,
     user_id             BIGINT       NOT NULL,
+    notification_id     BIGINT       NULL COMMENT '보낸 알림. 알림이 30일 뒤 지워져도 기록은 남는다',
     type                VARCHAR(30)  NOT NULL,
     sent_at             DATETIME(6)  NOT NULL,
     delivered           TINYINT(1)   NOT NULL DEFAULT 0,
@@ -435,22 +505,65 @@ CREATE TABLE coach_proposals (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- TBD: 절약 제안 저장이 필요하면 주석 해제
+-- 절약 후보 (F-02). 후보는 조회 때마다 계산하고, ID와 관심 없음·목표 설정 상태만 남긴다
 -- ---------------------------------------------------------------------
--- CREATE TABLE saving_suggestions (
---     saving_suggestion_id   BIGINT       NOT NULL AUTO_INCREMENT,
---     user_id                BIGINT       NOT NULL,
---     category_id            BIGINT       NOT NULL,
---     base_month             CHAR(7)      NOT NULL,
---     action_text            VARCHAR(255) NOT NULL,
---     expected_saving_amount BIGINT       NOT NULL,
---     status                 VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / GOAL_SET / DISMISSED',
---     created_at             DATETIME(6)  NOT NULL,
---     updated_at             DATETIME(6)  NOT NULL,
---     PRIMARY KEY (saving_suggestion_id),
---     CONSTRAINT fk_saving_suggestions_user     FOREIGN KEY (user_id)     REFERENCES users (user_id),
---     CONSTRAINT fk_saving_suggestions_category FOREIGN KEY (category_id) REFERENCES categories (category_id)
--- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE saving_suggestions (
+    saving_suggestion_id   BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id                BIGINT       NOT NULL,
+    category_id            BIGINT       NOT NULL,
+    base_month             CHAR(7)      NOT NULL COMMENT '후보를 뽑은 달 (yyyy-MM). 달마다 새 후보',
+    reason                 VARCHAR(20)  NOT NULL COMMENT 'INCREASED / REPEATED / DUPLICATE',
+    action_text            VARCHAR(255) NOT NULL,
+    base_amount            BIGINT       NOT NULL COMMENT '이번 달 쓴 돈',
+    expected_saving_amount BIGINT       NOT NULL,
+    status                 VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / GOAL_SET / DISMISSED',
+    created_at             DATETIME(6)  NOT NULL,
+    updated_at             DATETIME(6)  NOT NULL,
+    PRIMARY KEY (saving_suggestion_id),
+    UNIQUE KEY uk_saving_suggestions_month (user_id, category_id, base_month),
+    CONSTRAINT fk_saving_suggestions_user     FOREIGN KEY (user_id)     REFERENCES users (user_id),
+    CONSTRAINT fk_saving_suggestions_category FOREIGN KEY (category_id) REFERENCES categories (category_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 금융상품 (F-24). 금융감독원 '금융상품 한눈에' 공시를 매달 받아 상품·저축 기간·금리 유형별로 한 행씩 저장한다
+CREATE TABLE products (
+    product_id          BIGINT        NOT NULL AUTO_INCREMENT,
+    type                VARCHAR(20)   NOT NULL COMMENT 'SAVINGS(적금)',
+    sector              VARCHAR(20)   NOT NULL COMMENT 'BANK(은행) / SAVINGS_BANK(저축은행)',
+    fin_co_no           VARCHAR(20)   NOT NULL COMMENT '금융회사 코드',
+    fin_prdt_cd         VARCHAR(50)   NOT NULL COMMENT '금융상품 코드',
+    institution         VARCHAR(100)  NOT NULL COMMENT '금융회사 이름',
+    name                VARCHAR(200)  NOT NULL,
+    term_months         INT           NOT NULL COMMENT '저축 기간(개월)',
+    rate_type           VARCHAR(10)   NOT NULL COMMENT 'SIMPLE(단리) / COMPOUND(복리)',
+    reserve_type        VARCHAR(10)   NOT NULL COMMENT 'FIXED(정액적립식) / FREE(자유적립식)',
+    base_rate           DECIMAL(5,2)  NOT NULL COMMENT '기본 금리(연 %, 세전)',
+    max_rate            DECIMAL(5,2)  NULL COMMENT '우대 조건을 모두 채웠을 때 최고 금리(연 %, 세전)',
+    conditions          TEXT          NULL COMMENT '우대 조건 원문',
+    join_way            VARCHAR(255)  NULL,
+    join_member         VARCHAR(255)  NULL COMMENT '가입 대상 원문',
+    join_restricted     TINYINT(1)    NOT NULL COMMENT '공시의 가입 제한(서민전용·일부제한)이 있는지',
+    max_limit           BIGINT        NULL COMMENT '최고 한도(원). 없으면 NULL',
+    base_date           DATE          NOT NULL COMMENT '금리 기준일(공시 시작일)',
+    created_at          DATETIME(6)   NOT NULL,
+    updated_at          DATETIME(6)   NOT NULL,
+    PRIMARY KEY (product_id),
+    UNIQUE KEY uk_products_option (type, fin_co_no, fin_prdt_cd, term_months, rate_type, reserve_type),
+    KEY idx_products_type_term (type, term_months)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 상품 비교 조회 기록 (F-24, KPI). 상품은 매달 다시 받으며 지워질 수 있어 product_id에 FK를 걸지 않는다
+CREATE TABLE product_view_events (
+    product_view_event_id BIGINT      NOT NULL AUTO_INCREMENT,
+    user_id               BIGINT      NOT NULL,
+    block_id              BIGINT      NOT NULL,
+    product_id            BIGINT      NOT NULL,
+    viewed_at             DATETIME(6) NOT NULL,
+    PRIMARY KEY (product_view_event_id),
+    KEY idx_product_view_events_user (user_id),
+    CONSTRAINT fk_product_view_events_user  FOREIGN KEY (user_id)  REFERENCES users (user_id),
+    CONSTRAINT fk_product_view_events_block FOREIGN KEY (block_id) REFERENCES blocks (block_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- 카테고리 시드 (F-20 초기 12개 + 이체 유형 4개)

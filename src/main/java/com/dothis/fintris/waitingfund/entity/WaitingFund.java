@@ -92,4 +92,15 @@ public class WaitingFund extends BaseEntity {
         this.amount += value;
         this.clearedAt = null;
     }
+
+    // 입금 금액이 바뀌면(부분 취소·취소 등) 처음 금액과 남은 금액을 같이 바꾼다.
+    // 이미 블록으로 나눈 돈은 되돌릴 수 없어 남은 금액은 0에서 멈춘다 (모자란 만큼은 홈 과배분 경고로 보인다)
+    public void changeOriginal(long delta, LocalDateTime now) {
+        this.originalAmount += delta;
+        if (delta >= 0) {
+            deposit(delta);
+        } else if (amount > 0) {
+            withdraw(Math.min(amount, -delta), now);
+        }
+    }
 }

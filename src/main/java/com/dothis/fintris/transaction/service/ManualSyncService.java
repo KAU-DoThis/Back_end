@@ -2,6 +2,12 @@ package com.dothis.fintris.transaction.service;
 
 import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
+import com.dothis.fintris.notification.service.BurnRateDetector;
+import com.dothis.fintris.notification.service.FixedShortageDetector;
+import com.dothis.fintris.notification.service.GoalDetector;
+import com.dothis.fintris.notification.service.IncomeNotifier;
+import com.dothis.fintris.notification.service.MonthEndShortageDetector;
+import com.dothis.fintris.notification.service.OverAllocationDetector;
 import com.dothis.fintris.transaction.dto.SyncStartResponse;
 import com.dothis.fintris.transaction.dto.SyncStatus;
 import com.dothis.fintris.transaction.dto.SyncStatusResponse;
@@ -30,15 +36,36 @@ public class ManualSyncService {
     private final TransactionSyncService transactionSyncService;
     private final SyncStateRegistry registry;
     private final TaskExecutor executor;
+    private final BurnRateDetector burnRateDetector;
+    private final TransactionClassifyService transactionClassifyService;
+    private final FixedShortageDetector fixedShortageDetector;
+    private final GoalDetector goalDetector;
+    private final MonthEndShortageDetector monthEndShortageDetector;
+    private final OverAllocationDetector overAllocationDetector;
+    private final IncomeNotifier incomeNotifier;
 
     public ManualSyncService(LinkedAccountRepository linkedAccountRepository,
                              TransactionSyncService transactionSyncService,
                              SyncStateRegistry registry,
-                             @Qualifier("applicationTaskExecutor") TaskExecutor executor) {
+                             @Qualifier("applicationTaskExecutor") TaskExecutor executor,
+                             BurnRateDetector burnRateDetector,
+                             TransactionClassifyService transactionClassifyService,
+                             FixedShortageDetector fixedShortageDetector,
+                             GoalDetector goalDetector,
+                             MonthEndShortageDetector monthEndShortageDetector,
+                             OverAllocationDetector overAllocationDetector,
+                             IncomeNotifier incomeNotifier) {
         this.linkedAccountRepository = linkedAccountRepository;
         this.transactionSyncService = transactionSyncService;
         this.registry = registry;
         this.executor = executor;
+        this.burnRateDetector = burnRateDetector;
+        this.transactionClassifyService = transactionClassifyService;
+        this.fixedShortageDetector = fixedShortageDetector;
+        this.goalDetector = goalDetector;
+        this.monthEndShortageDetector = monthEndShortageDetector;
+        this.overAllocationDetector = overAllocationDetector;
+        this.incomeNotifier = incomeNotifier;
     }
 
     public SyncStartResponse start(Long userId) {
@@ -78,6 +105,43 @@ public class ManualSyncService {
         } catch (RuntimeException e) {
             log.warn("수동 동기화 중 예외가 발생했습니다.");
             registry.fail(userId);
+        }
+        // 새 거래를 AI로 분류하고 물어볼 거래에 맥락 질문을 만든다. 실패해도 동기화 결과는 그대로 두고 다음 동기화가 다시 한다
+        try {
+            transactionClassifyService.classifyNew(userId);
+        } catch (RuntimeException e) {
+            log.warn("거래 분류 중 예외가 발생했습니다.");
+        }
+        try {
+            incomeNotifier.notifyNew(userId);
+        } catch (RuntimeException e) {
+            log.warn("입금 알림 중 예외가 발생했습니다.");
+        }
+        // 새로 반영된 거래로 이상 징후를 본다. 감지가 실패해도 동기화 결과는 그대로 둔다 (F-09)
+        try {
+            burnRateDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("소진 속도 감지 중 예외가 발생했습니다.");
+        }
+        try {
+            fixedShortageDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("고정지출 납부 부족 감지 중 예외가 발생했습니다.");
+        }
+        try {
+            goalDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("목표형 블록 감지 중 예외가 발생했습니다.");
+        }
+        try {
+            monthEndShortageDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("월말 부족 예측 중 예외가 발생했습니다.");
+        }
+        try {
+            overAllocationDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("배분 초과 감지 중 예외가 발생했습니다.");
         }
     }
 

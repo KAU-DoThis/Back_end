@@ -202,10 +202,12 @@ v3와 같다. 토큰 객체의 `onboardingDone` → `onboardingStep`만 바뀜.
 
 ### 비밀번호 변경 `PATCH /auth/password`
 **Request body** `{ "currentPassword": "...", "newPassword": "..." }` → `200`
-에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_SOCIAL_USER_NO_PASSWORD`
+에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_SOCIAL_USER_NO_PASSWORD`, `AUTH_ACCOUNT_LOCKED`(로그인과 합쳐 5회 연속 틀리면 10분 잠금)
+비고: 바꾸면 모든 기기의 리프레시 토큰을 폐기한다. 이 기기도 액세스 토큰이 만료되면 다시 로그인한다.
 
 ### 회원 탈퇴 `DELETE /auth/withdraw`
 **Request body** `{ "password": "..." }` (이메일 가입자만) → `200`
+에러: `AUTH_INVALID_CREDENTIALS`, `AUTH_ACCOUNT_LOCKED`
 비고: 즉시 CODEF 연동 해제·토큰 전체 폐기, 거래·블록·대화 데이터는 30일 안에 삭제.
 
 ---
@@ -462,6 +464,7 @@ v3와 같다. 응답의 `todayRemaining`은 홈 `dailyGuide.todayRemaining`과 �
 - `nextExpectedIncome`은 입금원 분석 결과(5장 홈과 같은 값). 없으면 `null`
 - `pendingQuestion`은 가장 최근 미답변 맥락 질문 1개
 - `dayTotal`은 그날 쓴 돈(출금 합계)을 양수로 준다. 취소·소비 제외 거래는 빼고, 입금은 넣지 않는다
+- `ALLOCATION` 항목: 그날 나눌 돈을 블록에 나눈 기록을 하루 한 항목으로 그날 거래 뒤에 넣는다(`blockCount` = 그날 나눠 받은 블록 수). 거래가 없는 날도 배분이 있으면 날짜가 생긴다(`dayTotal: 0`). 쓴 돈·`dayTotal`에는 넣지 않는다. `linkedAccountId`나 `filter`(확인 필요·임시)로 볼 때는 넣지 않고, `blockId`로 보면 그 블록으로 간 배분만 센다
 - 조건이 걸리는 범위: `days`와 `dayTotal`에는 `linkedAccountId`·`blockId`·`filter`가 모두 걸린다. `summary`와 `counts`에는 `linkedAccountId`·`blockId`만 걸리고 `filter`는 걸리지 않는다(확인 필요 탭에서도 상단 요약은 그대로)
 - 페이지는 거래 단위로 나눈다. 같은 날짜가 두 페이지에 걸칠 수 있으니 FE는 `date`가 같은 묶음을 이어 붙여 보여준다. `dayTotal`은 그 페이지에 담긴 거래가 아니라 그날 전체 기준이라 두 페이지에서 같은 값이 온다
 
@@ -560,7 +563,7 @@ v3와 같다. 확인 필요 처리 `action`: `KEEP`(유지) · `DELETE`(삭제, 
       "today": { "available": 52700, "spent": 12300, "remaining": 40400 },
       "burn": {
         "paceDiffRate": 17,
-        "paceLabel": "계획보다 17% 빠름",
+        "paceLabel": "계획보다 17% 더 쓰는 중",
         "actualSpent": 550000,
         "series": [ { "date": "2026-10-01", "planned": 48400, "actual": 51000 }, { "date": "2026-10-14", "planned": 677400, "actual": 550000 } ],
         "expectedDepletionDate": "2026-10-28"
@@ -761,40 +764,46 @@ v3와 같다.
 | API명 | 화면 | Method | Endpoint |
 | --- | --- | --- | --- |
 | 대기 자금 목록 | 01 홈 | GET | `/waiting-funds` |
-| 배분 화면 데이터 | 06, 06-B, 06-C | GET | `/waiting-funds/{waitingFundId}/allocation-plan` |
+| 배분 화면 데이터 | 06, 06-B, 06-C | GET | `/waiting-funds/{waitingFundId}/allocation-draft` |
 | 배분 실행 | 06, 06-B, 06-C | POST | `/waiting-funds/{waitingFundId}/allocations` |
-| 정기 입금 자동 배분 설정 | 06-B | PUT | `/income-sources/{incomeSourceId}/auto-allocation` |
+| 정기 입금 자동 배분 설정 | 06-B | PUT | `/income-sources/{incomeSourceId}/auto-allocation` **[미구현]** |
 
 > 개념: 블록에 아직 안 나눈 돈을 출처별로 모아둔 것. 항상 **블록 잔액 합 + 대기 자금 합 = 실제 잔액**이 성립해야 한다(차이가 나면 `OTHER`로 보정).
-> 생기는 시점: 절약 목표 확정(생활비에서 꺼내 `SAVING`) / 정기 입금 확인(`REGULAR_INCOME`) / 정기가 아닌 입금(`EXTRA_INCOME`) / 초기 구성 남은 돈·블록 삭제 반환(`OTHER`).
+> 생기는 시점: 절약 목표 확정(생활비에서 꺼내 `SAVING`) / 정기 입금 확인(`REGULAR_INCOME`, **미구현**) / 정기가 아닌 입금(`EXTRA_INCOME`) / 초기 구성 남은 돈·블록 삭제 반환·결제 취소로 돌아온 돈(`OTHER`).
+>
+> 거래와 맞추기 (#59, 거래 동기화·더치페이 처리 때 서버가 자동으로 함)
+> - 블록 확정 뒤 들어온 입금은 `EXTRA_INCOME` 카드로 모은다. 설명은 `"11월 12일 김*수 입금"`. 자기 계좌 간 이동, 더치페이로 받은 돈, 블록 확정 전 입금은 제외
+> - 입금이 취소되거나 금액이 바뀌면 그 카드 금액을 맞춘다. 이미 블록으로 나눈 돈은 되돌리지 않는다
+> - 결제가 블록 잔액보다 크면 모자란 만큼 대기 자금에서 뺀다. 순서는 `OTHER` → `EXTRA_INCOME` → `REGULAR_INCOME` → `SAVING`
+> - 그 결제가 취소되거나 다른 블록으로 옮겨지면, 대기 자금에서 뺐던 금액을 새 `OTHER` 카드(`"11월 20일 결제에서 돌아온 돈"`)로 돌려준다
 
 ### 대기 자금 목록 `GET /waiting-funds`
 `result: { "waitingFunds": [ 대기 자금 객체 ], "total": 207000 }`
 
-### 배분 화면 데이터 `GET /waiting-funds/{waitingFundId}/allocation-plan?mode=MANUAL`
-`mode`: `MANUAL`(직접 고르기) · `AI`(AI 제안)
-**Response body** `200` (06-B 정기 입금 예시)
+### 배분 화면 데이터 `GET /waiting-funds/{waitingFundId}/allocation-draft`
+> v4 초안의 `allocation-plan?mode=` · `rows` · `leftover` · `suggestion` 형식에서 아래처럼 바뀌었다. AI 제안 모드는 없다.
+
+**Response body** `200` (06 절약분 예시)
 ```json
 {
-  "isSuccess": true, "code": "S200", "message": "배분안을 만들었습니다.",
+  "isSuccess": true, "code": "S200", "message": "요청에 성공했습니다.",
   "result": {
-    "waitingFund": { "waitingFundId": 20, "source": "REGULAR_INCOME", "label": "정기 입금 · 월급", "description": "10월 25일 회사명 입금", "amount": 3500000 },
-    "sourceBreakdown": null,
-    "autoAllocationEnabled": false,
-    "rows": [
-      { "blockId": 1, "name": "생활비", "type": "SPENDING", "hint": "사용형 · 월 1,500,000", "status": "SAFE", "prefilled": 1500000, "needed": true },
-      { "blockId": 2, "name": "월세", "type": "FIXED", "hint": "고정지출 · 11월 25일 납부", "status": "SAFE", "prefilled": 600000, "needed": true },
-      { "blockId": 4, "name": "여행", "type": "GOAL", "hint": "매달 200,000", "status": "CAUTION", "prefilled": 200000, "needed": true },
-      { "blockId": 5, "name": "비상금", "type": "GOAL", "hint": "목표를 다 채웠어요", "status": "SAFE", "prefilled": 0, "needed": false }
-    ],
-    "leftover": 345000,
-    "suggestion": { "suggestionKey": "income-extra", "text": "남는 345,000원 중 80,000원을 여행에 더 넣으면 늦어진 2주를 따라잡아요.", "action": { "type": "ALLOCATE", "payload": { "blockId": 4, "amount": 80000 } } }
+    "waitingFund": { 대기 자금 객체 },
+    "breakdown": [ { "label": "배달", "amount": 52000 }, { "label": "카페", "amount": 35000 } ],
+    "note": "아낀 돈은 생활비에서 꺼내서 나눠요",
+    "targets": [
+      { "blockId": 4, "title": "여행", "caption": "이번 달 80,000원 부족", "color": "I", "status": "CAUTION", "fillRate": 40, "isDefault": false, "canReceive": true, "suggestedAmount": 80000, "version": 4 },
+      { "blockId": 1, "title": "생활비에 그냥 두기", "caption": null, "color": "O", "status": "SAFE", "fillRate": 62, "isDefault": true, "canReceive": true, "suggestedAmount": 7000, "version": 9 },
+      { "blockId": 5, "title": "비상금", "caption": "목표를 다 채웠어요", "color": "L", "status": "SAFE", "fillRate": 100, "isDefault": false, "canReceive": false, "suggestedAmount": 0, "version": 2 }
+    ]
   }
 }
 ```
-- 정기 입금: 블록마다 정해둔 다음 달 몫(사용형 `monthlyAmount`, 고정지출형 `payAmount`, 목표형 `monthlyTarget`)을 `prefilled`로 미리 채운다
-- 절약분(06): `sourceBreakdown: [ { "label": "배달", "amount": 52000 }, { "label": "카페", "amount": 35000 } ]`, 안내 "아낀 돈은 생활비에서 꺼내서 나눠요"
-- 추가 입금(06-C): 안내 "매달 들어오는 입금이 아니라서 절약분·월급과 따로 모아뒀어요"
+- `breakdown`: 요약 카드 아래 내역. 절약분이면 목표별 절약액, 없으면 빈 배열
+- `note`: 요약 카드 맨 아래 안내. 없으면 `null`. 추가 입금(06-C)은 "매달 들어오는 입금이 아니라서 절약분·월급과 따로 모아뒀어요"
+- `targets` 순서: 넣을 수 있는 블록(상태가 나쁜 블록 먼저) → 기본 블록 → 다 채운 블록(`canReceive: false`)
+- 기본 블록 `title`: 절약분은 "생활비에 그냥 두기", 그 외는 "생활비에 넣기"
+- `suggestedAmount`: 처음 채워 둘 금액. `version`은 배분 요청에 그대로 보낸다
 - 결과 목록(배분하면 이렇게 바뀌어요)은 `/blocks/simulate`로 따로 요청
 
 ### 배분 실행 `POST /waiting-funds/{waitingFundId}/allocations`
@@ -807,7 +816,7 @@ v3와 같다.
 }
 ```
 - `leftoverTo`: `KEEP`(대기 자금에 남김) · `DEFAULT_BLOCK`(생활비에 넣기, 06 "생활비에 그냥 두기")
-- `autoAllocateNextTime`: 정기 입금(06-B) "다음 정기 입금부터 이대로 자동으로 나누기"
+- `autoAllocateNextTime`: 정기 입금(06-B) "다음 정기 입금부터 이대로 자동으로 나누기". **지금은 받기만 하고 저장하지 않는다**
 **Response body** `201`
 ```json
 {
@@ -818,7 +827,9 @@ v3와 같다.
 에러: `WAITING_FUND_INSUFFICIENT`, `BLOCK_VERSION_CONFLICT`
 비고: 각 배분은 `block_transfers`에 `from_waiting_fund_id`로 기록(사유 `ALLOCATION`, 절약분이면 `SAVING`). 금액이 0이 되면 홈의 해당 카드가 사라진다.
 
-### 정기 입금 자동 배분 설정 `PUT /income-sources/{incomeSourceId}/auto-allocation`
+### 정기 입금 자동 배분 설정 `PUT /income-sources/{incomeSourceId}/auto-allocation` **[미구현]**
+> 정기 입금 감지(`income_sources`)가 붙으면 만든다.
+
 **Request body** `{ "enabled": true, "allocations": [ { "blockId": 1, "amount": 1500000 } ] }` → `200`
 
 ---
@@ -981,10 +992,37 @@ v3와 같다. 상태: `ACTIVE` → `CONFIRMED`(대기 자금으로 이동) → `
 
 > 바뀐 점: 알림함 분류(경고·질문·소식), 이상 징후 상세(최근 7일 추이·바닥나는 날·많이 쓴 곳), 질문 빈도 설정, 블록 경고 종류별 토글.
 
+### 알림이 생기는 때 (서버가 만든다)
+동기화(정기 06·13·20시, 수동 새로고침)가 끝나면 **거래 분류 → 입금 알림 → 소진 속도 → 고정지출 부족 → 목표형 → 월말 부족 → 배분 초과** 순서로 확인한다. 하나가 실패해도 나머지는 계속한다.
+
+| `type` | 분류 | 언제 | `refId` → 눌렀을 때 | 다시 보내는 기준 | 제목 예 |
+| --- | --- | --- | --- | --- | --- |
+| `CONTEXT_QUESTION` | 질문 | AI 분류가 물어보자고 한 거래(아래 "맥락 질문이 생기는 때") | `questionId` → 맥락 질문 | 거래마다 1번 | "어제 결제한 네이버페이 38,000원, 무엇을 샀어요?" |
+| `FIXED_SHORTAGE` (긴급) | 경고 | 납부일 3일 전 이내, 블록 잔액 + 나눌 돈으로도 납부액을 못 채움(블록 상태 위험). 블록 `alerts.shortageBefore3Days`가 false면 안 보냄 | `blockId` → 이상 징후 상세 | 납부일마다 1번 | "월세 납부까지 2일, 42,000원이 모자라요" / 당일 "오늘 월세 납부일인데 42,000원이 모자라요" |
+| `BURN_RATE` | 경고 | 최근 7일 하루 평균이 평소보다 15% 이상 빠름 | `blockId` → 이상 징후 상세 | 블록 기간마다 1번 | "생활비가 평소보다 17% 빨리 줄고 있어요" |
+| `MONTH_END_SHORTAGE` | 경고 | 사용형 블록. 최근 28일(블록 확정 뒤)의 하루 지출에서 남은 날만큼 뽑아 더하기를 1,000번 해서 기간 끝까지 쓸 돈이 잔액보다 클 확률 30% 이상. 기록이 7일보다 짧으면 안 봄. `BURN_RATE` 토글을 따름 | `blockId` → 블록 상세 | 블록 기간마다 1번 | "생활비, 이대로면 기간 끝 전에 모자랄 수 있어요" / "지금처럼 쓰면 12월 31일까지 모자랄 가능성이 45%예요" |
+| `GOAL_BEHIND` | 경고 | 매달 20일부터, 목표형 블록 상태가 위험(월말 예상 확보율 70% 미만 등) | `blockId` → 블록 상세 | 달마다 1번 | "여행, 이번 달 모으기가 늦어지고 있어요" |
+| `OVER_ALLOCATED` | 경고 | 블록 잔액 합 + 나눌 돈 합 > 실제 잔액(활성 은행 계좌 합). 홈 `overAllocated`와 같은 기준. 자동으로 줄이지 않음 | 없음 → 홈 | 넘친 동안 7일에 1번 | "블록에 나눈 돈이 실제 잔액보다 30,000원 많아요" |
+| `GOAL_EXPIRED` | 소식 | 목표일이 지났는데 다 못 모음 | `blockId` → 블록 상세 | 블록마다 1번 | "여행 목표일이 지났어요" |
+| `GOAL_ACHIEVED` | 소식 | 블록 이동·나눌 돈 배분으로 목표 금액을 채운 즉시 | `blockId` → 블록 상세 | 블록마다 1번 | "여행 목표 1,000,000원을 다 모았어요" |
+| `EXTRA_INCOME` | 소식 | 입금으로 추가 입금 나눌 돈이 생기고, 그 입금의 AI 분류가 끝남(분류 전에는 내 계좌 간 이체도 입금으로 잡히기 때문) | `waitingFundId` → 나눌 돈 배분 | 나눌 돈마다 1번 | "120,000원이 들어왔어요" / "정기 입금이 아니라서 나눌 돈에 따로 모아뒀어요" |
+| `REGULAR_INCOME` | 소식 | 정기 입금 나눌 돈이 생김(입금원 분석이 만든다). 나머지는 `EXTRA_INCOME`과 같음 | `waitingFundId` → 나눌 돈 배분 | 나눌 돈마다 1번 | "정기 입금 · 월급 2,500,000원이 들어왔어요" |
+| `SAVING_CONFIRMED` | 소식 | 절약 목표 확정(06:30 스케줄러) | `waitingFundId` → 나눌 돈 배분 | 목표마다 1번 | |
+| `DAILY_GUIDE` | 소식 | 알림 설정 `dailyGuideTime`(기본 08:00)부터 2시간 안. 기본 블록 기간이 없으면 안 보냄 | 없음 → 홈 | 하루 1번 | "오늘 쓸 수 있는 돈은 40,400원이에요" |
+| `REPORT` | 소식 | 매월 1일 09시, 지난달 리포트가 있을 때 | 없음 → 월간 리포트(지난달) | 달마다 1번 | "11월 리포트가 나왔어요" |
+
+- 푸시는 알림 설정을 따른다: 긴급(`FIXED_SHORTAGE`)은 받지 않는 시간·하루 건수와 관계없이 보내고, 그 밖은 받지 않는 시간이면 미뤘다가 보내고, 하루 상한을 넘으면 알림함에만 남긴다.
+
+### 맥락 질문이 생기는 때
+- 동기화가 끝나면 아직 분류 안 된 거래를 AI 서버로 분류한다(10장). AI가 `needsQuestion = true`이고 소비 제외가 아닌 거래만 질문을 만든다.
+- 거래일이 7일 넘게 지난 거래(첫 연동 때 가져온 지난 거래 등)는 질문을 만들지 않는다. 질문은 만든 지 7일 지나면 답할 수 없다.
+- 저장된 "묻지 않기" 규칙이 맞으면 질문 없이 규칙의 답을 바로 적용한다(야간 배달은 맥락 태그, 나머지는 카테고리).
+- 직접 적기(`allowFreeText`)는 AI 서버에 자유 답 분류 API가 생길 때까지 `false`다.
+
 ### 맥락 질문 목록·답변
 v3와 같다. 09-1 기준 응답 예시:
 ```json
-{ "questionId": 56, "transactionId": 120, "type": "UNKNOWN_ITEM", "text": "어제 결제한 네이버페이 38,000원, 무엇을 샀어요?", "meta": "10월 13일 화 19:22 · 신한카드 ••12", "options": [ { "tag": "LIVING", "label": "생필품" }, { "tag": "FOOD", "label": "식비" }, { "tag": "SHOPPING", "label": "의류" }, { "tag": "ETC", "label": "기타" }, { "tag": "DUTCH_PAY", "label": "나눠서 냄 (더치페이)" } ], "allowFreeText": true, "freeTextNotice": "적은 내용은 분류에만 쓰고 저장하지 않아요" }
+{ "questionId": 56, "transactionId": 120, "type": "UNKNOWN_ITEM", "text": "어제 결제한 네이버페이 38,000원, 무엇을 샀어요?", "meta": "10월 13일 화 19:22 · 신한카드 ••12", "options": [ { "tag": "LIVING", "label": "생필품" }, { "tag": "FOOD", "label": "식비" }, { "tag": "SHOPPING", "label": "의류" }, { "tag": "ETC", "label": "기타" }, { "tag": "DUTCH_PAY", "label": "나눠서 냄 (더치페이)" } ], "allowFreeText": false, "freeTextNotice": "적은 내용은 분류에만 쓰고 저장하지 않아요" }
 ```
 답변 응답의 `resultText`: "생활/생필품으로 바꾸고 생활비 블록에 그대로 둬요", 반복이면 `suggestRule.message`: "지난번에도 이 시간대 네이버페이를 생필품으로 답했어요. 다음부터 묻지 않고 자동으로 적용할까요?"
 
@@ -993,10 +1031,10 @@ v3와 같다. 09-1 기준 응답 예시:
 ```json
 {
   "result": {
-    "counts": { "WARNING": 2, "QUESTION": 1 },
+    "counts": { "ALL": 3, "WARNING": 2, "QUESTION": 1 },
     "groups": [
-      { "label": "오늘", "items": [ { "notificationId": 301, "category": "WARNING", "type": "BURN_RATE", "urgent": false, "title": "생활비가 평소보다 17% 빨리 줄고 있어요", "body": "최근 7일 하루 평균 68,000원. 이 속도면 28일쯤 바닥나요", "badge": "확인 필요", "read": false, "createdAt": "2026-10-14T09:00:00+09:00" } ] },
-      { "label": "이번 주", "items": [ { "notificationId": 290, "category": "NEWS", "type": "EXTRA_INCOME", "title": "120,000원이 들어왔어요", "body": "정기 입금이 아니라서 추가 입금 블록에 따로 모아뒀어요", "read": true, "createdAt": "..." } ] }
+      { "label": "오늘", "items": [ { "notificationId": 301, "category": "WARNING", "type": "BURN_RATE", "urgent": false, "title": "생활비가 평소보다 17% 빨리 줄고 있어요", "body": "최근 7일 하루 평균 68,000원. 이 속도면 28일쯤 바닥나요", "badge": "확인 필요", "refId": 1, "block": { "blockId": 1, "color": "I", "status": "CAUTION", "fillRate": 63 }, "expiresAt": null, "read": false, "createdAt": "2026-10-14T09:00:00+09:00" } ] },
+      { "label": "이번 주", "items": [ { "notificationId": 290, "category": "NEWS", "type": "EXTRA_INCOME", "title": "120,000원이 들어왔어요", "body": "정기 입금이 아니라서 나눌 돈에 따로 모아뒀어요", "refId": 13, "block": null, "expiresAt": null, "read": true, "createdAt": "..." } ] }
     ],
     "retentionDays": 30,
     "hasNext": false
@@ -1004,26 +1042,58 @@ v3와 같다. 09-1 기준 응답 예시:
 }
 ```
 `type`: `CONTEXT_QUESTION` · `DAILY_GUIDE` · `FIXED_SHORTAGE` · `BURN_RATE` · `MONTH_END_SHORTAGE` · `GOAL_BEHIND` · `OVER_ALLOCATED` · `SAVING_CONFIRMED` · `GOAL_ACHIEVED` · `GOAL_EXPIRED` · `REGULAR_INCOME` · `EXTRA_INCOME` · `REPORT`
+- `counts.ALL`: 분류별 읽지 않은 수의 합
+- `refId`: 위 "알림이 생기는 때" 표의 대상 ID. 없으면 `null`
+- `block`: 블록 알림이면 그 블록의 색·상태·물 높이(%). 블록 알림이 아니거나 블록이 지워졌으면 `null`
+- `expiresAt`: 질문 알림이면 답할 수 있는 마지막 시각(질문을 만든 지 7일). 아니면 `null`
+- 질문 알림 푸시의 data에는 `categoryId`(거래의 지금 카테고리)도 넣는다. 카테고리가 없으면 넣지 않는다
+
 비고: 30일이 지난 알림은 자동 삭제.
 
-### 이상 징후 상세 `GET /notifications/{notificationId}` (13-1 생활비 소진 속도)
+### 이상 징후 상세 `GET /notifications/{notificationId}` (13-1)
+상세가 있는 알림은 `BURN_RATE`(소진 속도)와 `FIXED_SHORTAGE`(고정지출 납부 부족)뿐이다. `type`에 따라 응답 모양이 다르다. 볼 때마다 지금 잔액·거래로 다시 계산한다(`calculatedAt`).
+그 밖의 알림은 `400 NOTIFICATION_NO_DETAIL` → 앱은 `refId`의 블록 상세로 보낸다. 블록이 지워졌으면 `404 NOTIFICATION_BLOCK_GONE`.
+
+**생활비 소진 속도 (`BURN_RATE`)**
 ```json
 {
   "result": {
     "notificationId": 301, "type": "BURN_RATE", "urgent": false,
-    "block": { "blockId": 1, "name": "생활비", "balance": 950000, "remainingDays": 18 },
+    "block": { "blockId": 1, "name": "생활비", "balance": 950000, "remainingDays": 18, "color": "I", "status": "CAUTION", "fillRate": 63 },
     "headline": "평소보다 17% 빨리 줄고 있어요",
     "recent7Days": { "dailyAvg": 68000, "usualDailyAvg": 58000, "series": [ { "date": "2026-10-08", "amount": 52000, "aboveUsual": false }, { "date": "2026-10-14", "amount": 91000, "aboveUsual": true } ] },
     "depletion": { "date": "2026-10-28", "shortDays": 3 },
     "safeDaily": 52700,
-    "topIncreases": [ { "label": "배달·외식", "summary": "4건 · 밤 10시 이후 3건", "extraAmount": 62000 }, { "label": "카페", "summary": "6건", "extraAmount": 18000 } ],
-    "advice": "이번 주에 배달을 2번만 줄이면 다시 안전으로 돌아와요. 야근 식대라면 알려주세요, 절약 후보에서 뺄게요.",
+    "topIncreases": [ { "categoryId": 2, "label": "배달·외식", "summary": "4건", "extraAmount": 62000 }, { "categoryId": 5, "label": "카페", "summary": "6건", "extraAmount": 18000 } ],
+    "advice": "배달·외식에 평소보다 62,000원 더 썼어요. 오늘부터 하루 52,700원 안에서 쓰면 기간 끝까지 버틸 수 있어요.",
     "actions": ["FILL_FROM_OTHER", "CREATE_SAVING_GOAL"],
+    "savingSuggestionId": 21,
     "calculatedAt": "2026-10-14T09:00:00+09:00"
   }
 }
 ```
-고정지출 부족(`FIXED_SHORTAGE`)이면 `suggestedTransfer: { fromBlockId, toBlockId, amount }` → `/blocks/simulate` 호출. 자동 배분하지 않는다.
+- `depletion.shortDays`: 바닥나는 날 다음 날부터 블록 마지막 날(`dueDate`)까지, 마지막 날 포함. 기간 안에 바닥나지 않으면 `depletion: null`
+- `advice`: 서버가 문장 틀로 만든다(AI 호출 없음)
+- `savingSuggestionId`: 많이 더 쓴 카테고리 중 절약 후보가 있는 첫 카테고리의 후보 ID. 없으면 `null`이고 `actions`에서 `CREATE_SAVING_GOAL`을 뺀다
+
+**고정지출 납부 부족 (`FIXED_SHORTAGE`)**
+```json
+{
+  "result": {
+    "notificationId": 305, "type": "FIXED_SHORTAGE", "urgent": true,
+    "block": { "blockId": 3, "name": "월세", "balance": 508000, "color": "L", "status": "DANGER", "fillRate": 92 },
+    "payDate": "2026-12-25", "daysLeft": 2,
+    "payAmount": 550000, "paidThisMonth": 0, "shortage": 42000, "waitingFundTotal": 10000,
+    "reason": "12월 25일 납부까지 42,000원이 모자라요. 다른 블록에서 옮겨 와야 해요.",
+    "suggestedTransfer": { "fromBlockId": 2, "fromBlockName": "식비", "toBlockId": 3, "amount": 42000 },
+    "actions": ["FILL_FROM_OTHER", "ALLOCATE_WAITING_FUND"],
+    "calculatedAt": "2026-12-23T09:00:00+09:00"
+  }
+}
+```
+- `shortage` = 납부액 − 이번 달 낸 금액 − 블록 잔액(0 아래면 0). 그 사이 채웠으면 0이고 `suggestedTransfer: null`, `actions: []`
+- `suggestedTransfer`: 다른 블록 중 잔액이 가장 많은 사용형 블록(없으면 목표형)에서 모자란 만큼, 그 블록 잔액까지만. 옮길 블록이 없으면 `null`. 그대로 `/blocks/simulate`에 넣어 확인받은 뒤 옮긴다. 자동으로 옮기지 않는다
+- `actions`: `FILL_FROM_OTHER`(`suggestedTransfer`가 있을 때) · `ALLOCATE_WAITING_FUND`(모자라고 나눌 돈이 있을 때)
 
 ### 알림 설정 조회·수정 `GET / PUT /notifications/settings` (14)
 ```json
@@ -1052,6 +1122,16 @@ v3와 같다.
 
 v3와 같다. 아래 하나 추가.
 
+### 10-1. 거래 분류 (Job 방식)
+- **언제:** 수동·정기 동기화가 끝난 뒤, 아직 분류 안 된 거래(`classified_by`가 비어 있음)만 보낸다. 첫 연동용 `/internal/v1/classify/initial`은 쓰지 않는다
+- **접수:** `POST /internal/v1/classify` (헤더 `X-Internal-Token`), body `{ "userId": 1, "transactions": [ ... ] }`. 100건씩 나눠 보낸다 → `202 { jobId, status, statusUrl, pollAfterSeconds }`
+- **조회:** `GET {statusUrl}`을 `pollAfterSeconds`(1~5초) 간격으로, 최대 130초 기다린다. `statusUrl`은 AI 서버 안의 상대 경로만 따라간다
+- **보내는 칸:** `transactionId`, `occurredAt`(항상 `+09:00`), `amount`, `direction`, `merchantOrPayee`, `merchantType`, `accountType`, `isCanceled`, `isOwnAccountTransfer`. 잔액·카드번호·계좌번호·송금 메모는 보내지 않는다
+- **`isOwnAccountTransfer`:** 서로 다른 연동 계좌에서 같은 금액의 출금과 입금이 10분 안에 있으면 양쪽 모두 `true`
+- **결과 저장:** `completed`면 거래마다 따로 저장한다(카테고리·신뢰도·`NEEDS_REVIEW`·소비 제외, `classified_by = AUTO`). 그 사이 사용자가 직접 분류한 거래는 덮어쓰지 않는다. 카테고리가 바뀌면 블록 반영을 다시 맞춘다
+- **실패:** `failed`·`cancelled`·시간 초과·결과 건수가 요청과 다름이면 아무것도 저장하지 않고 다음 동기화 때 다시 보낸다
+- 동기화 상태(`DONE`)는 분류보다 먼저 바뀐다. 동기화 직후 잠깐 카테고리가 비어 있는 거래가 보일 수 있다
+
 | API명 | 호출 시점 | Method | Endpoint (AI 서버) | 처리 위치 |
 | --- | --- | --- | --- | --- |
 | 소비 분석 설명 문장 | 소비 분석 | POST | `/internal/ai/spending-comment` | 자체 sLM (`explanation`, `savingPotential.text`) |
@@ -1066,12 +1146,74 @@ ImpactList(`/blocks/simulate`)와 제안 카드(`SuggestionCard`) 문장은 **�
 | --- | --- | --- | --- |
 | F-08 | 목표 지키기 대안 (16) | GET | `/goals/{blockId}/alternatives` |
 | F-11 | 블록 상태 변경 이력 | GET | `/blocks/{blockId}/status-logs` |
-| F-12·F-14 | 월간 리포트 (08) | GET | `/reports/monthly?month=2026-09` |
-| F-16 | 에이전트 대화 (07) | POST | `/coach/sessions`, `/coach/sessions/{id}/messages`, `/coach/proposals/{id}/accept` |
+| F-12·F-14 | 월간 리포트 (08) | GET | `/reports/monthly?month=2026-09` (month 비우면 지난달) |
+| F-16 | 초불이 대화 (07) | GET / POST | `/coach/room`, `/coach/room/jobs`, `/coach/room/jobs/{jobId}`, `/coach/room/messages`, `/coach/proposals/{id}/accept·reject·undo` (아래 11-2) |
 | F-23 | 플랜 비교 / 구독 검증 (18) | GET / POST | `/plans`, `/subscriptions/verify` |
 | F-24 | 블록 연계 상품 비교 (19) | GET | `/blocks/{blockId}/products?type=SAVINGS\|PARKING` |
 
-F-16 대화 화면(07)의 제안 카드는 `SuggestionCard`, 미리보기는 `/blocks/simulate`를 그대로 쓴다.
+### 11-1. 월간 리포트 `GET /reports/monthly`
+- 이번 달을 보내면 오늘까지 집계한다(`inProgress: true`)
+- 그 달 이용 기간이 15일보다 짧으면 점수는 `null`이고 `score.note`에 이유를 담는다
+- **가입 전 달이고 그 달 지출이 없으면 `result: null`**(리포트 없음). 연동으로 가져온 가입 전 지출이 있으면 리포트를 준다
+
+### 11-2. 초불이 대화 (07) — F-16 · 이건하
+> v4 초안의 `/coach/sessions` 대신 방 하나에 들어와 말을 거는 형식으로 바뀌었다.
+
+**방 입장** `GET /coach/room`
+```json
+{ "sessionId": "6f1c2e0a-3b7d-4c55-9a1e-2d8f0b9c7a41", "greeting": "안녕하세요! 오늘은 뭘 도와드릴까요?",
+  "suggestions": ["이번 달 생활비 얼마 남았어?", "어디서 돈을 아낄 수 있을까?", "여행 블록에서 생활비로 5만원 옮겨줘"],
+  "mood": "NEUTRAL", "moodScore": 70 }
+```
+- `suggestions`: 추천 질문 3개. 누르면 그 글자를 일반 메시지로 보낸다
+- `mood`·`moodScore`: 초불이 기분(아래 "초불이 기분"). 말 걸기 답에도 같은 칸이 붙는다
+
+**초불이 기분** (서버 계산)
+- 점수(0~100): 100점에서 주의 블록마다 −15, 위험 블록마다 −30. 0 아래로 내려가지 않고, 블록이 없으면 50
+- 점수 → 기분: 80 이상 `HAPPY` · 50~79 `NEUTRAL` · 20~49 `WORRIED` · 20 미만 `SAD`
+- `ANGRY`: 소진 속도 경고를 무시했을 때. 최근 7일 안에 받은 `BURN_RATE` 경고(블록마다 가장 최근 것, 지운 블록 제외) 뒤로 3일 이상 지났고, 경고 다음 날~어제 하루 평균 지출이 경고 날 포함 7일 하루 평균보다 크면 다른 기분보다 먼저 `ANGRY`. 점수는 그대로 둔다
+- 방 입장·말 걸기 때 지금 블록 상태로 다시 정한다. AI 서버에는 `mood: { "type": "neutral" }`(소문자)로 같이 보낸다
+
+**말 걸기 (진행 상황 보며 기다리기)** `POST /coach/room/jobs` → `GET /coach/room/jobs/{jobId}?sessionId=&messageSeq=`
+Request는 `POST /coach/room/messages`와 같다. 접수만 하고 바로 돌려준다.
+```json
+{ "jobId": "e2a6d92b-2153-4486-8e1a-51603d61ae37", "messageSeq": 1, "status": "THINKING", "message": null, "plan": null, "reply": null }
+```
+조회 응답 (`THINKING`이면 1초 뒤 다시 조회):
+```json
+{ "jobId": "e2a6d92b-…", "messageSeq": 1, "status": "THINKING", "message": "블록을 확인하고 이동 제안을 준비할게요.",
+  "plan": { "title": "여행 자금 이동 준비", "steps": [ { "title": "현재 블록 확인", "status": "COMPLETED" }, { "title": "이동 미리보기", "status": "RUNNING" } ] },
+  "reply": null }
+```
+- `DONE`이면 `reply`에 아래 "말 걸기" 응답과 같은 모양(기분 포함)이 들어간다. 끝난 답은 1시간 동안 같은 답을 주므로 여러 번 조회해도 이동 제안이 두 번 생기지 않는다
+- AI 서버가 접수하지 못하면 `jobId: null`, `status: DONE`, `reply.aiAvailable: false`로 바로 끝난다
+- `plan.steps[].status`: `PENDING` · `RUNNING` · `COMPLETED` · `FAILED` · `INTERRUPTED`. 단순 대화는 `plan: null`
+- `jobId`는 영문·숫자·`-` 64자까지, `sessionId`는 필수
+
+**말 걸기 (답이 올 때까지 기다리기)** `POST /coach/room/messages`
+> FE가 위 Job 방식으로 바꾸면 없앤다.
+
+Request `{ "sessionId": "6f1c…", "text": "여행에서 생활비로 5만원 옮겨줘" }` (`text` 최대 500자)
+```json
+{ "text": "한 달 목표 지출액은 얼마로 할까요?", "card": null, "aiAvailable": true,
+  "choices": ["5만원", "6만원"], "allowFreeText": true, "mood": "NEUTRAL", "moodScore": 70 }
+```
+- `aiAvailable: false`: AI 서버가 답하지 못해 고정 문장으로 답함
+- `choices`: 초불이가 되물을 때 고를 수 있는 답. 누르면 그 글자를 일반 메시지로 보낸다. 없으면 빈 배열
+- `allowFreeText: false`면 `choices` 중에서만 고른다
+- `card`는 `type`으로 구분한다
+
+| `card.type` | 언제 | 주요 필드 |
+| --- | --- | --- |
+| `TRANSFER_PROPOSAL` | 블록 이동을 시켰을 때 | `proposalId`, `status`(PENDING이 아니면 버튼 숨김), `amount`, `from`·`to`(옮기기 전·후 잔액), `goalDelay`, `dailyBudget`, `fixedImpact`, `requiresConfirm`, `blocked`, `blockedReason`, `expiresAt` |
+| `TRANSFER_RESULT` | 수락·되돌리기 응답 | `proposalId`, `transferId`, `amount`, `from`·`to`(`balanceAfter`, `diff`), `undo`, `undoable`, `actions`(`UNDO`·`OPEN_HOME`) |
+| `SAVING_GOAL_PROPOSAL` | 지출 줄이기 목표를 제안할 때 (PR #111) | `categoryId`, `categoryName`, `targetCount`(횟수 목표, 없으면 null), `targetAmount`, `startDate`, `endDate`, `suggestionId`(절약 후보, 없으면 null), `lastMonthAmount`, `lastMonthCount`, `averageAmount`, `expectedSaving` |
+
+- 절약 목표 카드: 금액·횟수는 서버가 **지난달 지출**로 다시 계산한다. 지난달 2번 이상 썼으면 `targetCount = 횟수 × 2/3`, 아니면 AI가 준 목표 금액(기준보다 작을 때만)을 쓴다
+  - 문장 예: "지난달 배달에 9번, 156,000원 썼어요. 6번으로 줄이면 52,000원 아낄 수 있어요. 목표로 정할까요?"
+  - 카드를 만들 수 없으면 `card: null`과 안내 문장만 준다(이미 진행 중인 목표가 있음 / 아낄 금액이 없음 / 카테고리를 못 찾음)
+  - 수락은 카드 값으로 `POST /saving-goals`를 부른다
+- 이동 수락 `POST /coach/proposals/{id}/accept`(`requiresConfirm` 카드는 `{ "confirmed": true }`) · 거절 `…/reject` · 되돌리기 `…/undo`. 미리보기는 `/blocks/simulate`와 같은 계산을 쓴다
 
 ---
 

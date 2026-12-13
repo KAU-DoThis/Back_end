@@ -10,7 +10,6 @@ import java.util.List;
 @Schema(description = "거래 목록 응답")
 public record TransactionListResponse(
         Summary summary,
-        // TODO: 맥락 질문(F-15)이 붙으면 가장 최근 미답변 질문 1개로 채운다
         @Schema(description = "가장 최근 미답변 맥락 질문. 없으면 null") PendingQuestion pendingQuestion,
         Counts counts,
         List<Day> days,
@@ -72,16 +71,20 @@ public record TransactionListResponse(
         public static Item of(TransactionResponse transaction) {
             return new Item(ItemKind.TRANSACTION, transaction, null, null, null);
         }
+
+        public static Item of(Allocation allocation) {
+            return new Item(ItemKind.ALLOCATION, null, null, null, allocation);
+        }
     }
 
-    // TODO: 대기 자금 배분(v4 6-1장)이 붙으면 배분 기록을 ALLOCATION 항목으로 날짜 사이에 넣는다
+    // ALLOCATION: 그날 나눌 돈을 블록에 나눈 기록. 실제 돈이 움직이지 않아 쓴 돈·dayTotal에 넣지 않는다
     public enum ItemKind {
         TRANSACTION, ALLOCATION
     }
 
     public record Allocation(
             @Schema(example = "10월 블록 배분") String title,
-            @Schema(example = "5") int blockCount,
+            @Schema(description = "그날 나눠 받은 블록 수", example = "5") int blockCount,
             @Schema(example = "앱 안에서만 나눈 돈이라 쓴 돈에 안 잡혀요") String note
     ) {
     }

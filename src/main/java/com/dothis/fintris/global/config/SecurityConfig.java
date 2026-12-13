@@ -2,6 +2,7 @@ package com.dothis.fintris.global.config;
 
 import com.dothis.fintris.auth.code.AuthErrorCode;
 import com.dothis.fintris.global.security.JwtAuthenticationFilter;
+import com.dothis.fintris.global.security.RateLimitFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final RateLimitFilter rateLimitFilter;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -40,13 +42,16 @@ public class SecurityConfig {
                             code.getCode(), code.getMessage()));
                 }))
                 .authorizeHttpRequests(auth -> auth
+                        // 마이 화면에서 부르는 인증 API는 로그인한 사용자만 쓸 수 있다
+                        .requestMatchers(WebConfig.API_PREFIX + "/auth/password", WebConfig.API_PREFIX + "/auth/withdraw").authenticated()
                         .requestMatchers(WebConfig.API_PREFIX + "/auth/**").permitAll()
                         // 가입 전 약관 동의 화면에서 부른다 (API 명세 v4 2장)
                         .requestMatchers(HttpMethod.GET, WebConfig.API_PREFIX + "/consents/items").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
         return http.build();
     }
 
