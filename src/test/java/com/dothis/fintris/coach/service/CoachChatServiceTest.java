@@ -49,6 +49,7 @@ class CoachChatServiceTest {
 
         assertThat(CoachChatService.GREETINGS).contains(first.greeting(), second.greeting());
         assertThat(first.sessionId()).isNotBlank().isNotEqualTo(second.sessionId());
+        assertThat(first.suggestions()).hasSize(3).isEqualTo(CoachChatService.SUGGESTIONS);
     }
 
     @Test
