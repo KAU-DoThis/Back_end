@@ -40,6 +40,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             """)
     List<Long> findOutgoingIdsSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
 
+    // 추가 입금 나눌 돈을 다시 맞출 후보 (#59). 취소된 입금도 나눌 돈에서 빼야 해서 함께 고른다
+    @Query("""
+            select t.id from Transaction t
+            where t.user.id = :userId and t.occurredAt >= :from
+              and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.IN
+            order by t.occurredAt, t.id
+            """)
+    List<Long> findIncomingIdsSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
+
     // 블록 상세: 이 블록에 반영된 최근 거래 (사용형 최근 거래, 고정지출형 납부 기록)
     @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
     List<Transaction> findTop12ByBlock_IdOrderByOccurredAtDescIdDesc(Long blockId);
