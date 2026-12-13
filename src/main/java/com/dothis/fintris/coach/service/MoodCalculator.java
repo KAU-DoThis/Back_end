@@ -21,7 +21,13 @@ public final class MoodCalculator {
     public record Result(int score, Mood mood) {
     }
 
-    public static Result calculate(List<BlockResponse> blocks) {
+    // ignoredWarning: 경고를 무시했으면 점수는 그대로 두고 기분만 분노로 바꾼다
+    public static Result calculate(List<BlockResponse> blocks, boolean ignoredWarning) {
+        Result result = calculate(blocks);
+        return ignoredWarning ? new Result(result.score(), Mood.ANGRY) : result;
+    }
+
+    static Result calculate(List<BlockResponse> blocks) {
         if (blocks.isEmpty()) {
             return of(NO_BLOCK_SCORE);
         }

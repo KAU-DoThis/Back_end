@@ -44,6 +44,7 @@ class CoachChatServiceTest {
     @Mock CoachProposalService coachProposalService;
     @Mock BlockService blockService;
     @Mock WaitingFundService waitingFundService;
+    @Mock IgnoredWarningFinder ignoredWarningFinder;
     @InjectMocks CoachChatService service;
 
     @Test
@@ -226,5 +227,20 @@ class CoachChatServiceTest {
 
         assertThat(response.reply()).isEqualTo(new CoachMessageResponse(CoachChatService.AI_UNAVAILABLE_TEXT, null, false)
                 .withMood(Mood.NEUTRAL, 50));
+    }
+
+    @Test
+    void 경고를_무시했으면_점수는_두고_기분만_분노로_싣는다() {
+        when(blockService.getBlocks(USER_ID, null)).thenReturn(List.of(MoodCalculatorTest.block(BlockStatus.CAUTION)));
+        when(ignoredWarningFinder.ignored(eq(USER_ID), any())).thenReturn(true);
+        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("또 썼네요", null)));
+
+        CoachMessageResponse response = service.send(USER_ID, MESSAGE);
+
+        ArgumentCaptor<CoachAiRequest> request = ArgumentCaptor.forClass(CoachAiRequest.class);
+        verify(coachAiClient).chat(request.capture());
+        assertThat(request.getValue().mood()).isEqualTo(new CoachAiRequest.AiMood("angry"));
+        assertThat(response.mood()).isEqualTo(Mood.ANGRY);
+        assertThat(response.moodScore()).isEqualTo(85);
     }
 }

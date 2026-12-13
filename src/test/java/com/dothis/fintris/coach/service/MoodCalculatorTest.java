@@ -58,4 +58,10 @@ class MoodCalculatorTest {
         assertThat(calculate(BlockStatus.DANGER, BlockStatus.DANGER, BlockStatus.DANGER, BlockStatus.DANGER))
                 .isEqualTo(new MoodCalculator.Result(0, Mood.SAD));
     }
+
+    @Test
+    void 경고를_무시했으면_점수와_관계없이_분노() {
+        assertThat(MoodCalculator.calculate(List.of(block(BlockStatus.SAFE)), true))
+                .isEqualTo(new MoodCalculator.Result(100, Mood.ANGRY));
+    }
 }

@@ -24,9 +24,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 // 초불이의 방 입장과 메시지 전달. 대화 기록은 AI 서버가 저장하고, 백엔드는 저장하지 않는다
 // AI 응답 대기(최대 40초) 동안 DB 트랜잭션을 잡지 않도록 이 클래스에는 @Transactional을 두지 않는다
@@ -53,6 +55,7 @@ public class CoachChatService {
     private final CoachProposalService coachProposalService;
     private final BlockService blockService;
     private final WaitingFundService waitingFundService;
+    private final IgnoredWarningFinder ignoredWarningFinder;
     // 끝난 답. 서버 한 대 기준 메모리에 두고, AI가 Job을 지우는 시간(1시간)이 지나면 버린다
     private final Map<String, Finished> finished = new ConcurrentHashMap<>();
 
@@ -61,14 +64,14 @@ public class CoachChatService {
 
     public CoachRoomResponse enter(Long userId) {
         String greeting = GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size()));
-        MoodCalculator.Result mood = MoodCalculator.calculate(blockService.getBlocks(userId, null));
+        MoodCalculator.Result mood = mood(userId, blockService.getBlocks(userId, null));
         return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS, mood.mood(), mood.score());
     }
 
     // 이동은 제안만 하고 아직 옮기지 않으므로, AI에 보낸 블록으로 정한 기분을 답에도 그대로 쓴다
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {
         List<BlockResponse> blocks = blockService.getBlocks(userId, null);
-        MoodCalculator.Result mood = MoodCalculator.calculate(blocks);
+        MoodCalculator.Result mood = mood(userId, blocks);
         return toMessage(userId, coachAiClient.chat(aiRequest(userId, request, blocks, mood)))
                 .withMood(mood.mood(), mood.score());
     }
@@ -76,7 +79,7 @@ public class CoachChatService {
     // 접수만 하고 바로 돌려준다. 앱은 check로 진행 상태(안내 문구·플랜 단계)와 답을 조회한다
     public CoachJobResponse submit(Long userId, CoachMessageRequest request) {
         List<BlockResponse> blocks = blockService.getBlocks(userId, null);
-        MoodCalculator.Result mood = MoodCalculator.calculate(blocks);
+        MoodCalculator.Result mood = mood(userId, blocks);
         Optional<CoachAiJob.Accepted> accepted = coachAiClient.submit(aiRequest(userId, request, blocks, mood));
         if (accepted.isEmpty()) {
             return CoachJobResponse.done(null, null,
@@ -103,10 +106,15 @@ public class CoachChatService {
 
     // 답이 끝난 시점의 블록으로 기분을 다시 정한다
     private CoachMessageResponse finish(Long userId, CoachAiClient.Progress progress) {
-        MoodCalculator.Result mood = MoodCalculator.calculate(blockService.getBlocks(userId, null));
+        MoodCalculator.Result mood = mood(userId, blockService.getBlocks(userId, null));
         Optional<CoachAiResponse> reply = progress.phase() == CoachAiClient.Phase.DONE
                 ? Optional.of(progress.reply()) : Optional.empty();
         return toMessage(userId, reply).withMood(mood.mood(), mood.score());
+    }
+
+    private MoodCalculator.Result mood(Long userId, List<BlockResponse> blocks) {
+        Set<Long> blockIds = blocks.stream().map(BlockResponse::blockId).collect(Collectors.toSet());
+        return MoodCalculator.calculate(blocks, ignoredWarningFinder.ignored(userId, blockIds));
     }
 
     private void pruneFinished() {

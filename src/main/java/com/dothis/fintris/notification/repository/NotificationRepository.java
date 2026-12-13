@@ -25,6 +25,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByUser_IdAndReadAtIsNull(Long userId);
 
+    List<Notification> findAllByUser_IdAndTypeAndCreatedAtGreaterThanEqual(Long userId, NotificationType type,
+                                                                          LocalDateTime since);
+
     // 같은 대상에 같은 종류 알림을 이미 남겼는지 (소진 속도는 블록 기간 시작부터 본다)
     boolean existsByUser_IdAndTypeAndRefIdAndCreatedAtGreaterThanEqual(
             Long userId, NotificationType type, Long refId, LocalDateTime since);
