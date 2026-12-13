@@ -1,9 +1,11 @@
 package com.dothis.fintris.notification.push;
 
+import com.dothis.fintris.contextquestion.repository.ContextQuestionRepository;
 import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationLog;
 import com.dothis.fintris.notification.entity.NotificationSetting;
 import com.dothis.fintris.notification.entity.NotificationType;
+import com.dothis.fintris.notification.entity.NotificationType.RefTarget;
 import com.dothis.fintris.notification.entity.PushStatus;
 import com.dothis.fintris.notification.entity.PushToken;
 import com.dothis.fintris.notification.push.ExpoPushClient.PushResult;
@@ -37,6 +39,7 @@ public class PushDispatcher {
     private final PushTokenRepository pushTokenRepository;
     private final NotificationLogRepository notificationLogRepository;
     private final ExpoPushClient expoPushClient;
+    private final ContextQuestionRepository contextQuestionRepository;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void dispatch(Long notificationId) {
@@ -74,6 +77,12 @@ public class PushDispatcher {
         data.put("type", notification.getType().name());
         if (notification.getRefId() != null) {
             data.put("refId", notification.getRefId());
+        }
+        // 질문 알림은 앱이 질문 화면을 바로 그릴 수 있게 거래의 지금 카테고리를 같이 보낸다 (없으면 뺀다)
+        if (notification.getType().getRefTarget() == RefTarget.QUESTION && notification.getRefId() != null) {
+            contextQuestionRepository.findById(notification.getRefId())
+                    .map(question -> question.getTransaction().getCategory())
+                    .ifPresent(category -> data.put("categoryId", category.getId()));
         }
         String title = PushPolicy.title(notification.getTitle(), setting);
         String body = PushPolicy.body(notification.getBody(), setting);
