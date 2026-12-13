@@ -144,6 +144,10 @@ CODEF_CLIENT_SECRET=
 CODEF_PUBLIC_KEY=
 # connectedId 암호화 키. Base64로 된 32바이트 (비어 있으면 앱이 시작되지 않는다)
 CODEF_CONNECTED_ID_KEY=
+# 금융감독원 금융상품 한눈에 인증키. 없으면 상품 비교 데이터를 받지 않는다
+FSS_API_KEY=
+# Expo 푸시 보안(Enhanced Security)을 켰을 때만 넣는다
+EXPO_ACCESS_TOKEN=
 # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
 DEV_TOOLS_ENABLED=true
 
