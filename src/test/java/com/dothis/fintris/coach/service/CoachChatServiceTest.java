@@ -52,11 +52,11 @@ class CoachChatServiceTest {
     @InjectMocks CoachChatService service;
 
     @Test
-    void 입장하면_대화_id와_정해_둔_인사_중_하나를_준다() {
+    void 입장하면_대화_id와_기분에_맞는_인사를_준다() {
         CoachRoomResponse first = service.enter(USER_ID);
         CoachRoomResponse second = service.enter(USER_ID);
 
-        assertThat(CoachChatService.GREETINGS).contains(first.greeting(), second.greeting());
+        assertThat(first.greeting()).isEqualTo(CoachGreeting.NO_BLOCK);
         assertThat(first.sessionId()).isNotBlank().isNotEqualTo(second.sessionId());
         assertThat(first.suggestions()).hasSize(3).isEqualTo(CoachChatService.SUGGESTIONS);
     }
@@ -70,6 +70,7 @@ class CoachChatServiceTest {
 
         assertThat(response.mood()).isEqualTo(Mood.NEUTRAL);
         assertThat(response.moodScore()).isEqualTo(70);
+        assertThat(response.greeting()).isEqualTo("생활비 블록이 조금 빠듯해요. 같이 살펴볼까요?");
     }
 
     @Test
