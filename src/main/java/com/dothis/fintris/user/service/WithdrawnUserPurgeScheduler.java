@@ -1,5 +1,6 @@
 package com.dothis.fintris.user.service;
 
+import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class WithdrawnUserPurgeScheduler {
 
     private final UserRepository userRepository;
     private final WithdrawnUserPurger withdrawnUserPurger;
+    private final LinkedAccountService linkedAccountService;
 
     @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
     public void purgeWithdrawnUsers() {
@@ -28,6 +30,7 @@ public class WithdrawnUserPurgeScheduler {
         int failed = 0;
         for (Long userId : userIds) {
             try {
+                unlinkRemaining(userId);
                 withdrawnUserPurger.purge(userId);
             } catch (RuntimeException e) {
                 failed++;
@@ -35,5 +38,14 @@ public class WithdrawnUserPurgeScheduler {
             }
         }
         log.info("탈퇴 사용자 데이터 삭제를 마쳤습니다. 대상={}, 실패={}", userIds.size(), failed);
+    }
+
+    // 탈퇴·철회 때 연동 해제가 실패해 남은 연동을 CODEF에서 해제한 뒤 지운다. 해제 실패는 지우는 걸 막지 않는다
+    private void unlinkRemaining(Long userId) {
+        try {
+            linkedAccountService.unlinkAll(userId);
+        } catch (RuntimeException e) {
+            log.warn("삭제 전 연동 해제 실패: userId={}, type={}", userId, e.getClass().getSimpleName());
+        }
     }
 }

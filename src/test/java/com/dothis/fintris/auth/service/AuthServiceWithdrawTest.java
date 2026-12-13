@@ -11,6 +11,7 @@ import com.dothis.fintris.user.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -22,6 +23,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -42,7 +45,7 @@ class AuthServiceWithdrawTest {
     }
 
     @Test
-    @DisplayName("비밀번호가 맞으면 연동을 끊고 토큰을 모두 지운 뒤 탈퇴 시각을 남긴다")
+    @DisplayName("비밀번호가 맞으면 토큰을 모두 지우고 탈퇴 시각을 남긴 뒤 연동을 끊는다")
     void withdraw() {
         User user = user(AuthProvider.EMAIL, "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
@@ -51,8 +54,22 @@ class AuthServiceWithdrawTest {
 
         service.withdraw(1L, new WithdrawRequest("pw"));
 
-        verify(linkedAccountService).unlinkAll(1L);
-        verify(refreshTokenRepository).deleteAllByUserId(1L);
+        InOrder inOrder = inOrder(refreshTokenRepository, linkedAccountService);
+        inOrder.verify(refreshTokenRepository).deleteAllByUserId(1L);
+        inOrder.verify(linkedAccountService).unlinkAll(1L);
+        assertThat(user.getDeletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("연동 해제가 실패해도 탈퇴는 끝난다")
+    void unlinkFailureStillWithdraws() {
+        User user = user(AuthProvider.KAKAO, null);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(self.getObject()).thenReturn(service);
+        doThrow(new RuntimeException("db")).when(linkedAccountService).unlinkAll(1L);
+
+        service.withdraw(1L, null);
+
         assertThat(user.getDeletedAt()).isNotNull();
     }
 

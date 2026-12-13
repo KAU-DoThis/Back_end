@@ -1,10 +1,12 @@
 package com.dothis.fintris.user.service;
 
+import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.user.repository.ConsentRepository;
 import com.dothis.fintris.user.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,6 +16,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,6 +28,7 @@ class WithdrawnUserPurgeTest {
     @Mock ConsentRepository consentRepository;
     @Mock JdbcTemplate jdbcTemplate;
     @Mock WithdrawnUserPurger purgerMock;
+    @Mock LinkedAccountService linkedAccountService;
 
     @Test
     @DisplayName("users는 마지막에, 탈퇴한 사용자만 지운다")
@@ -51,9 +55,22 @@ class WithdrawnUserPurgeTest {
         when(userRepository.findIdsWithdrawnBefore(any())).thenReturn(List.of(1L, 2L));
         doThrow(new RuntimeException("fk")).when(purgerMock).purge(1L);
 
-        new WithdrawnUserPurgeScheduler(userRepository, purgerMock).purgeWithdrawnUsers();
+        new WithdrawnUserPurgeScheduler(userRepository, purgerMock, linkedAccountService).purgeWithdrawnUsers();
 
         verify(purgerMock).purge(2L);
+    }
+
+    @Test
+    @DisplayName("지우기 전에 남은 연동을 CODEF에서 해제하고, 해제가 실패해도 지운다")
+    void unlinksRemainingBeforePurge() {
+        when(userRepository.findIdsWithdrawnBefore(any())).thenReturn(List.of(1L));
+        doThrow(new RuntimeException("db")).when(linkedAccountService).unlinkAll(1L);
+
+        new WithdrawnUserPurgeScheduler(userRepository, purgerMock, linkedAccountService).purgeWithdrawnUsers();
+
+        InOrder inOrder = inOrder(linkedAccountService, purgerMock);
+        inOrder.verify(linkedAccountService).unlinkAll(1L);
+        inOrder.verify(purgerMock).purge(1L);
     }
 
     @Test
@@ -75,7 +92,7 @@ class WithdrawnUserPurgeTest {
         when(consentRepository.findUserIdsCodefWithdrawnBefore(any())).thenReturn(List.of(1L, 2L));
         doThrow(new RuntimeException("fk")).when(purgerMock).purgeFinancialData(1L);
 
-        new CodefWithdrawnDataPurgeScheduler(consentRepository, purgerMock).purgeCodefWithdrawnData();
+        new CodefWithdrawnDataPurgeScheduler(consentRepository, purgerMock, linkedAccountService).purgeCodefWithdrawnData();
 
         verify(purgerMock).purgeFinancialData(2L);
     }

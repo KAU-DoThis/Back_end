@@ -21,6 +21,7 @@ import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Locale;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -188,13 +190,18 @@ public class AuthService {
         user.clearLoginFailures();
     }
 
-    // CODEF 해제 동안 DB 트랜잭션을 잡고 있지 않도록 확인·해제는 트랜잭션 밖에서 하고 마지막 기록만 트랜잭션으로 묶는다
+    // CODEF 해제 동안 DB 트랜잭션을 잡고 있지 않도록 확인·기록은 각각 트랜잭션으로, 해제는 트랜잭션 밖에서 한다
     // 거래·블록 등 데이터는 30일 뒤 지운다 (API 명세 v4 1장)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void withdraw(Long userId, WithdrawRequest request) {
         self.getObject().checkWithdrawPassword(userId, request);
-        linkedAccountService.unlinkAll(userId);
+        // 탈퇴를 먼저 기록한다. 연동 해제가 실패해도 탈퇴는 끝나고, 남은 연동은 삭제 스케줄러가 지우기 전에 다시 해제한다
         self.getObject().completeWithdraw(userId);
+        try {
+            linkedAccountService.unlinkAll(userId);
+        } catch (RuntimeException e) {
+            log.warn("탈퇴 중 연동 해제 실패, 삭제 때 다시 해제합니다. userId={}, type={}", userId, e.getClass().getSimpleName());
+        }
     }
 
     @Transactional
