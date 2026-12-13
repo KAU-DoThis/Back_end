@@ -32,6 +32,11 @@ public class CoachChatService {
             "안녕하세요! 오늘은 뭘 도와드릴까요?",
             "어서 오세요. 블록 옮기기든 궁금한 거든 말해 주세요.",
             "왔군요! 오늘 돈 관리, 같이 살펴볼까요?");
+    // TBD(기획): 추천 질문. 입장이 느려지지 않도록 AI를 부르지 않고 고정 질문을 쓴다 (AI 담당과 협의)
+    static final List<String> SUGGESTIONS = List.of(
+            "이번 달 생활비 얼마 남았어?",
+            "어디서 돈을 아낄 수 있을까?",
+            "여행 블록에서 생활비로 5만원 옮겨줘");
     static final String AI_UNAVAILABLE_TEXT = "초불이가 잠깐 자리를 비웠어요. 블록 옮기기는 블록 화면에서 할 수 있어요.";
     static final String TRANSFER_RETRY_TEXT = "어느 블록에서 어디로 얼마를 옮길지 다시 말해 주세요.";
 
@@ -42,7 +47,7 @@ public class CoachChatService {
 
     public CoachRoomResponse enter() {
         String greeting = GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size()));
-        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting);
+        return new CoachRoomResponse(UUID.randomUUID().toString(), greeting, SUGGESTIONS);
     }
 
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {
