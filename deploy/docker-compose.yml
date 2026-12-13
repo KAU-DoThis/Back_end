@@ -38,6 +38,8 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-http://localhost:8000}
       # main ↔ agent 내부 인증. AI를 부를 때 X-Internal-Token 헤더로 보낸다 (없거나 다르면 agent가 401)
       FINTRIS_INTERNAL_TOKEN: ${FINTRIS_INTERNAL_TOKEN:?FINTRIS_INTERNAL_TOKEN가 .env에 없습니다}
+      # 금융감독원 금융상품 한눈에 인증키. 없으면 상품 비교 데이터를 받지 않는다
+      FSS_API_KEY: ${FSS_API_KEY:-}
       # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
       DEV_TOOLS_ENABLED: ${DEV_TOOLS_ENABLED:-false}
     # 서버 자신(127.0.0.1)에서만 열린다. 외부 공개는 caddy가 맡는다.
