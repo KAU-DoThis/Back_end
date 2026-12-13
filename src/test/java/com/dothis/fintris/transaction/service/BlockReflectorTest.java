@@ -11,6 +11,7 @@ import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.repository.UserSettingRepository;
+import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,9 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,6 +45,7 @@ class BlockReflectorTest {
     @Mock BlockCategoryRepository blockCategoryRepository;
     @Mock UserSettingRepository userSettingRepository;
     @Mock DutchPayRecalculator dutchPayRecalculator;
+    @Mock WaitingFundLedger waitingFundLedger;
 
     private BlockReflector reflector;
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -50,7 +55,7 @@ class BlockReflectorTest {
     void setUp() {
         ReflectionTestUtils.setField(user, "id", 1L);
         reflector = new BlockReflector(blockRepository, blockCategoryRepository, userSettingRepository,
-                new BlockTargetResolver(), dutchPayRecalculator);
+                new BlockTargetResolver(), dutchPayRecalculator, waitingFundLedger);
         living = Block.builder().user(user).type(BlockType.SPENDING).name("생활비").balance(30_000L).isDefault(true)
                 .startDate(LocalDate.of(2026, 11, 1)).displayOrder(1).build();
         ReflectionTestUtils.setField(living, "id", 1L);
@@ -180,5 +185,63 @@ class BlockReflectorTest {
         living.deposit(100_000);
 
         assertThat(reflector.needsReconcile(transaction, CONFIRMED_AT)).isFalse();
+    }
+
+    @Test
+    @DisplayName("블록이 0에서 멈추면 모자란 금액을 나눌 돈에서 빼고, 뺀 금액을 거래에 남긴다 (#59)")
+    void shortfallFromWaitingFunds() {
+        when(waitingFundLedger.takeShortfall(user, 20_000)).thenReturn(15_000L);
+        Transaction transaction = out(CONFIRMED_AT.plusDays(1), 50_000);
+
+        reflector.reconcile(transaction, CONFIRMED_AT);
+
+        assertThat(living.getBalance()).isZero();
+        assertThat(transaction.getBlockAmount()).isEqualTo(30_000L);
+        assertThat(transaction.getFundAmount()).isEqualTo(15_000L);
+        verify(waitingFundLedger).refund(transaction, 0);
+    }
+
+    @Test
+    @DisplayName("취소되면 블록에 뺀 만큼, 나눌 돈에 뺀 만큼을 각각 돌려준다")
+    void canceledRefundsWaitingFunds() {
+        when(waitingFundLedger.takeShortfall(user, 20_000)).thenReturn(20_000L);
+        Transaction transaction = out(CONFIRMED_AT.plusDays(1), 50_000);
+        reflector.reconcile(transaction, CONFIRMED_AT);
+
+        transaction.cancel();
+        reflector.reconcile(transaction, CONFIRMED_AT);
+
+        assertThat(living.getBalance()).isEqualTo(30_000L);
+        assertThat(transaction.getFundAmount()).isNull();
+        verify(waitingFundLedger).refund(transaction, 20_000);
+    }
+
+    @Test
+    @DisplayName("다시 맞출 때는 나눌 돈에서 뺐던 몫을 먼저 쓰고, 나눌 돈에서 새로 빼지 않는다")
+    void reReflectUsesCreditFirst() {
+        when(waitingFundLedger.takeShortfall(user, 20_000)).thenReturn(20_000L);
+        Transaction transaction = out(CONFIRMED_AT.plusDays(1), 50_000);
+        reflector.reconcile(transaction, CONFIRMED_AT);
+
+        reflector.reconcile(transaction, CONFIRMED_AT);
+
+        assertThat(living.getBalance()).isZero();
+        assertThat(transaction.getFundAmount()).isEqualTo(20_000L);
+        verify(waitingFundLedger).takeShortfall(eq(user), eq(0L));
+        verify(waitingFundLedger, never()).refund(transaction, 20_000);
+    }
+
+    @Test
+    @DisplayName("입금이면 블록에는 반영하지 않고 추가 입금 나눌 돈을 맞춘다")
+    void incomeGoesToWaitingFund() {
+        Transaction income = Transaction.builder().user(user).occurredAt(CONFIRMED_AT.plusDays(1)).amount(120_000)
+                .direction(TransactionDirection.IN).merchantOrPayee("김*수").source(TransactionSource.CODEF)
+                .status(TransactionStatus.CONFIRMED).build();
+
+        reflector.reconcile(income, CONFIRMED_AT);
+
+        assertThat(living.getBalance()).isEqualTo(30_000L);
+        assertThat(income.getBlock()).isNull();
+        verify(waitingFundLedger).reconcileIncome(income, CONFIRMED_AT);
     }
 }

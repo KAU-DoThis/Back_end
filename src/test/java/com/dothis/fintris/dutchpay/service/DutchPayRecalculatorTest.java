@@ -15,6 +15,7 @@ import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.waitingfund.entity.WaitingFund;
 import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
 import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
+import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ class DutchPayRecalculatorTest {
     @Mock DutchPayRepository dutchPayRepository;
     @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @Mock WaitingFundRepository waitingFundRepository;
+    @Mock WaitingFundLedger waitingFundLedger;
     private DutchPayRecalculator recalculator;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -57,7 +59,7 @@ class DutchPayRecalculatorTest {
     @BeforeEach
     void setUp() {
         recalculator = new DutchPayRecalculator(dutchPayRepository, dutchPayTransactionRepository,
-                new DutchPayShareCalculator(), waitingFundRepository);
+                new DutchPayShareCalculator(), waitingFundRepository, waitingFundLedger);
         ReflectionTestUtils.setField(dutchPay, "id", 7L);
         food = transaction(1L, 30_000L, TransactionDirection.OUT, living);
         friend = transaction(2L, 15_000L, TransactionDirection.IN, null);

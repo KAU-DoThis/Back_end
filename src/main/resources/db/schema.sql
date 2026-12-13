@@ -210,6 +210,7 @@ CREATE TABLE waiting_funds (
     updated_at            DATETIME(6)  NOT NULL,
     PRIMARY KEY (waiting_fund_id),
     KEY idx_waiting_funds_user_amount (user_id, amount),
+    KEY idx_waiting_funds_source_transaction (source_transaction_id),
     CONSTRAINT fk_waiting_funds_user FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -253,6 +254,7 @@ CREATE TABLE transactions (
     classified_by       VARCHAR(10)   NULL COMMENT 'AUTO / USER / RULE. [v5] NULL = AI 분류 전(서버 다운 등) → 다음 동기화 때 재분류 대상',
     block_id            BIGINT        NULL COMMENT '미반영 NULL',
     block_amount        BIGINT        NULL COMMENT '반영 블록에서 실제로 뺀 금액. 블록이 0에서 멈추면 거래 금액보다 작다. 되돌릴 때 이만큼만 돌려준다 (F-21)',
+    fund_amount         BIGINT        NULL COMMENT '블록이 0에서 멈춰 모자란 금액 중 나눌 돈에서 뺀 금액. 되돌릴 때 나눌 돈(남은 돈)으로 돌려준다 (#59)',
     excluded            TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '소비 제외: 입금·카드대금·현금 인출·본인 계좌 이동(AI excluded 또는 BE 판정)',
     is_canceled         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT 'resCancelYN=1 또는 KB 취소전표(음수). 부분취소는 amount에서 차감',
     saving_included     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '야근으로 답해 절약 후보에서 뺀 거래를 사용자가 다시 넣음 (F-02)',
