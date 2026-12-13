@@ -3,6 +3,8 @@ package com.dothis.fintris.transaction.service;
 import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.notification.service.BurnRateDetector;
+import com.dothis.fintris.notification.service.FixedShortageDetector;
+import com.dothis.fintris.notification.service.GoalDetector;
 import com.dothis.fintris.transaction.dto.SyncStartResponse;
 import com.dothis.fintris.transaction.dto.SyncStatus;
 import com.dothis.fintris.transaction.dto.SyncStatusResponse;
@@ -33,19 +35,25 @@ public class ManualSyncService {
     private final TaskExecutor executor;
     private final BurnRateDetector burnRateDetector;
     private final TransactionClassifyService transactionClassifyService;
+    private final FixedShortageDetector fixedShortageDetector;
+    private final GoalDetector goalDetector;
 
     public ManualSyncService(LinkedAccountRepository linkedAccountRepository,
                              TransactionSyncService transactionSyncService,
                              SyncStateRegistry registry,
                              @Qualifier("applicationTaskExecutor") TaskExecutor executor,
                              BurnRateDetector burnRateDetector,
-                             TransactionClassifyService transactionClassifyService) {
+                             TransactionClassifyService transactionClassifyService,
+                             FixedShortageDetector fixedShortageDetector,
+                             GoalDetector goalDetector) {
         this.linkedAccountRepository = linkedAccountRepository;
         this.transactionSyncService = transactionSyncService;
         this.registry = registry;
         this.executor = executor;
         this.burnRateDetector = burnRateDetector;
         this.transactionClassifyService = transactionClassifyService;
+        this.fixedShortageDetector = fixedShortageDetector;
+        this.goalDetector = goalDetector;
     }
 
     public SyncStartResponse start(Long userId) {
@@ -97,6 +105,16 @@ public class ManualSyncService {
             burnRateDetector.detect(userId);
         } catch (RuntimeException e) {
             log.warn("소진 속도 감지 중 예외가 발생했습니다.");
+        }
+        try {
+            fixedShortageDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("고정지출 납부 부족 감지 중 예외가 발생했습니다.");
+        }
+        try {
+            goalDetector.detect(userId);
+        } catch (RuntimeException e) {
+            log.warn("목표형 블록 감지 중 예외가 발생했습니다.");
         }
     }
 

@@ -4,6 +4,8 @@ import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.notification.service.BurnRateDetector;
+import com.dothis.fintris.notification.service.FixedShortageDetector;
+import com.dothis.fintris.notification.service.GoalDetector;
 import com.dothis.fintris.transaction.dto.SyncStartResponse;
 import com.dothis.fintris.transaction.dto.SyncStatus;
 import com.dothis.fintris.transaction.dto.SyncStatusResponse;
@@ -41,6 +43,8 @@ class ManualSyncServiceTest {
     @Mock TransactionSyncService transactionSyncService;
     @Mock BurnRateDetector burnRateDetector;
     @Mock TransactionClassifyService transactionClassifyService;
+    @Mock FixedShortageDetector fixedShortageDetector;
+    @Mock GoalDetector goalDetector;
 
     private final SyncStateRegistry registry = new SyncStateRegistry();
     private final List<Runnable> queued = new ArrayList<>();
@@ -52,7 +56,7 @@ class ManualSyncServiceTest {
     @BeforeEach
     void setUp() {
         service = new ManualSyncService(linkedAccountRepository, transactionSyncService, registry, queueingExecutor,
-                burnRateDetector, transactionClassifyService);
+                burnRateDetector, transactionClassifyService, fixedShortageDetector, goalDetector);
     }
 
     private LinkedAccount bank(LocalDateTime lastSyncedAt) {
@@ -151,7 +155,8 @@ class ManualSyncServiceTest {
         givenAccounts(bank(null));
         RuntimeException rejected = new java.util.concurrent.RejectedExecutionException("full");
         service = new ManualSyncService(linkedAccountRepository, transactionSyncService, registry,
-                task -> { throw rejected; }, burnRateDetector, transactionClassifyService);
+                task -> { throw rejected; }, burnRateDetector, transactionClassifyService, fixedShortageDetector,
+                goalDetector);
 
         assertThatThrownBy(() -> service.start(USER_ID)).isSameAs(rejected);
         assertThat(registry.get(USER_ID).status()).isEqualTo(SyncStatus.FAILED);
@@ -189,10 +194,13 @@ class ManualSyncServiceTest {
 
         service.runScheduled(USER_ID);
 
-        InOrder order = inOrder(transactionSyncService, transactionClassifyService, burnRateDetector);
+        InOrder order = inOrder(transactionSyncService, transactionClassifyService, burnRateDetector,
+                fixedShortageDetector, goalDetector);
         order.verify(transactionSyncService).syncUser(USER_ID);
         order.verify(transactionClassifyService).classifyNew(USER_ID);
         order.verify(burnRateDetector).detect(USER_ID);
+        order.verify(fixedShortageDetector).detect(USER_ID);
+        order.verify(goalDetector).detect(USER_ID);
         assertThat(registry.get(USER_ID).status()).isEqualTo(SyncStatus.DONE);
     }
 
