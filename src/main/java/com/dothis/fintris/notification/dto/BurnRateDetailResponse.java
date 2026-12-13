@@ -1,5 +1,7 @@
 package com.dothis.fintris.notification.dto;
 
+import com.dothis.fintris.block.entity.BlockColor;
+import com.dothis.fintris.block.entity.BlockStatus;
 import com.dothis.fintris.notification.entity.NotificationType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -30,7 +32,10 @@ public record BurnRateDetailResponse(
             @Schema(example = "1") Long blockId,
             @Schema(example = "생활비") String name,
             @Schema(example = "950000") long balance,
-            @Schema(description = "기간 끝까지 남은 일수(오늘 포함)", example = "18") long remainingDays
+            @Schema(description = "기간 끝까지 남은 일수(오늘 포함)", example = "18") long remainingDays,
+            @Schema(description = "블록 색 코드 I·O·T·S·Z·J·L", example = "I") BlockColor color,
+            @Schema(example = "CAUTION") BlockStatus status,
+            @Schema(description = "물 높이(%) = 잔액 ÷ capacity, 0~100. capacity가 없으면 null", example = "63") Integer fillRate
     ) {
     }
 

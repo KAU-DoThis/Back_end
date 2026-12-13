@@ -34,17 +34,19 @@ public record NotificationListResponse(
             @Schema(example = "생활비가 평소보다 17% 빨리 줄고 있어요") String title,
             @Schema(example = "최근 7일 하루 평균 68,000원. 이 속도면 28일쯤 바닥나요") String body,
             @Schema(description = "경고 알림만", example = "확인 필요") String badge,
-            @Schema(description = "눌렀을 때 열 대상 ID. CONTEXT_QUESTION이면 questionId, SAVING_CONFIRMED이면 waitingFundId, 없으면 null", example = "56") Long refId,
+            @Schema(description = "눌렀을 때 열 대상 ID. 블록 알림(BURN_RATE·FIXED_SHORTAGE·MONTH_END_SHORTAGE·GOAL_BEHIND·GOAL_ACHIEVED·GOAL_EXPIRED)은 blockId, "
+                    + "CONTEXT_QUESTION은 questionId, SAVING_CONFIRMED·REGULAR_INCOME·EXTRA_INCOME은 waitingFundId, 없으면 null", example = "56") Long refId,
+            @Schema(description = "블록 알림이면 그 블록의 색·상태·물 높이. 블록 알림이 아니거나 블록이 지워졌으면 null") NotificationBlock block,
             boolean read,
             @Schema(example = "2026-10-14T09:00:00") LocalDateTime createdAt
     ) {
 
-        public static Item from(Notification notification) {
+        public static Item from(Notification notification, NotificationBlock block) {
             NotificationType type = notification.getType();
             return new Item(notification.getId(), type.getCategory(), type, type.isUrgent(),
                     notification.getTitle(), notification.getBody(),
                     type.getCategory() == NotificationCategory.WARNING ? "확인 필요" : null,
-                    notification.getRefId(), notification.isRead(), notification.getCreatedAt());
+                    notification.getRefId(), block, notification.isRead(), notification.getCreatedAt());
         }
     }
 }

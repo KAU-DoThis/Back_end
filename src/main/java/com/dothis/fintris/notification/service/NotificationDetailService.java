@@ -2,11 +2,13 @@ package com.dothis.fintris.notification.service;
 
 import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.block.repository.BlockRepository;
+import com.dothis.fintris.block.service.BlockStatusService;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.notification.code.NotificationDetailErrorCode;
 import com.dothis.fintris.notification.code.NotificationErrorCode;
 import com.dothis.fintris.notification.dto.BurnRateDetailResponse;
 import com.dothis.fintris.notification.dto.BurnRateDetailResponse.DayAmount;
+import com.dothis.fintris.notification.dto.NotificationBlock;
 import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationType;
 import com.dothis.fintris.notification.repository.NotificationRepository;
@@ -37,6 +39,7 @@ public class NotificationDetailService {
     private final NotificationRepository notificationRepository;
     private final BlockRepository blockRepository;
     private final TransactionRepository transactionRepository;
+    private final BlockStatusService blockStatusService;
 
     public BurnRateDetailResponse getDetail(Long userId, Long notificationId) {
         Notification notification = notificationRepository.findById(notificationId)
@@ -51,6 +54,12 @@ public class NotificationDetailService {
                 .filter(found -> found.isOwnedBy(userId))
                 .orElseThrow(() -> GeneralException.of(NotificationDetailErrorCode.NOTIFICATION_BLOCK_GONE));
         return burnRate(notification, block, LocalDate.now(KST));
+    }
+
+    private BurnRateDetailResponse.Block detailBlock(Block block, long remainingDays) {
+        NotificationBlock summary = NotificationBlock.of(block, blockStatusService.judge(block));
+        return new BurnRateDetailResponse.Block(block.getId(), block.getName(), block.getBalance(), remainingDays,
+                summary.color(), summary.status(), summary.fillRate());
     }
 
     private BurnRateDetailResponse burnRate(Notification notification, Block block, LocalDate today) {
@@ -72,7 +81,7 @@ public class NotificationDetailService {
         NotificationType type = notification.getType();
         return new BurnRateDetailResponse(
                 notification.getId(), type, type.isUrgent(),
-                new BurnRateDetailResponse.Block(block.getId(), block.getName(), block.getBalance(), remainingDays),
+                detailBlock(block, remainingDays),
                 BurnRateCalculator.headline(BurnRateCalculator.fasterRate(dailyAvg, usualDailyAvg), dailyAvg),
                 new BurnRateDetailResponse.Recent7Days(dailyAvg, usualDailyAvg, series),
                 BurnRateCalculator.depletion(block.getBalance(), dailyAvg, today, block.getDueDate()),

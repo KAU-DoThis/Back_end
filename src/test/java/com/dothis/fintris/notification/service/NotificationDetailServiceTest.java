@@ -1,6 +1,7 @@
 package com.dothis.fintris.notification.service;
 
 import com.dothis.fintris.block.repository.BlockRepository;
+import com.dothis.fintris.block.service.BlockStatusService;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.notification.code.NotificationDetailErrorCode;
 import com.dothis.fintris.notification.entity.Notification;
@@ -30,6 +31,7 @@ class NotificationDetailServiceTest {
     @Mock NotificationRepository notificationRepository;
     @Mock BlockRepository blockRepository;
     @Mock TransactionRepository transactionRepository;
+    @Mock BlockStatusService blockStatusService;
     @InjectMocks NotificationDetailService service;
 
     private void given(NotificationType type, Long refId) {
