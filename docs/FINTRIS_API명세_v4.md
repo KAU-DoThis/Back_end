@@ -1046,7 +1046,15 @@ v3와 같다. 09-1 기준 응답 예시:
 - `refId`: 위 "알림이 생기는 때" 표의 대상 ID. 없으면 `null`
 - `block`: 블록 알림이면 그 블록의 색·상태·물 높이(%). 블록 알림이 아니거나 블록이 지워졌으면 `null`
 - `expiresAt`: 질문 알림이면 답할 수 있는 마지막 시각(질문을 만든 지 7일). 아니면 `null`
-- 질문 알림 푸시의 data에는 `categoryId`(거래의 지금 카테고리)도 넣는다. 카테고리가 없으면 넣지 않는다
+- 질문 알림 푸시의 data에는 `transactionCategoryId`(거래의 지금 카테고리 ID)도 넣는다. 카테고리가 없으면 넣지 않는다
+- 질문 알림 푸시는 요청 최상위에 `categoryId`(알림을 펼쳤을 때 보일 버튼 묶음 이름)를 질문 종류별로 넣는다. 다른 알림에는 넣지 않는다
+
+| 질문 종류 | `categoryId` |
+|---|---|
+| `UNKNOWN_ITEM` | `ctx_unknown_item` |
+| `PERSONAL_TRANSFER` | `ctx_personal_transfer` |
+| `LATE_NIGHT_FOOD` | `ctx_late_night` |
+| `LOW_CONFIDENCE` | `ctx_low_confidence` |
 
 비고: 30일이 지난 알림은 자동 삭제.
 
