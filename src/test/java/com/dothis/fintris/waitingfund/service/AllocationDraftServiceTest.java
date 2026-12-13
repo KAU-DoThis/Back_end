@@ -91,7 +91,7 @@ class AllocationDraftServiceTest {
                 .categoryType(CategoryType.EXPENSE).displayOrder(1).build();
         SavingGoal goal = SavingGoal.builder().user(user).category(category).baseAmount(100_000).targetAmount(50_000)
                 .startDate(TODAY.minusDays(40)).endDate(TODAY.minusDays(10)).status(SavingGoalStatus.ACTIVE).build();
-        goal.confirm(100_000 - saving, saving, FUND_ID, LocalDateTime.now());
+        goal.confirm(100_000 - saving, 2, saving, FUND_ID, LocalDateTime.now());
         return goal;
     }
 
