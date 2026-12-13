@@ -49,6 +49,10 @@ expo:
   push-url: ${EXPO_PUSH_URL:https://exp.host/--/api/v2/push/send}
   access-token: ${EXPO_ACCESS_TOKEN:}
 
+# 금융감독원 '금융상품 한눈에' Open API 인증키. 없으면 상품 비교(F-24) 데이터를 받지 않는다
+fss:
+  api-key: ${FSS_API_KEY:}
+
 sync:
   scheduler:
     enabled: ${SYNC_SCHEDULER_ENABLED:true}
