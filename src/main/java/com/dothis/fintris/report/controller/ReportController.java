@@ -31,7 +31,8 @@ public class ReportController {
                     - 금융관리 점수 = 고정지출 확보 30 + 생활비 페이스 30 + 절약 실천 15 + 목표 달성률 25. 해당 없는 항목의 배점은 나머지에 비율대로 나눈다
                     - 그 달 이용 기간이 15일보다 짧으면 점수는 null이고 score.note에 이유
                     - 지출은 거래 목록·소비 분석과 같은 기준 (취소·소비 제외 빼고, 더치페이는 내 몫)
-                    - comment는 지금은 서버 템플릿 문장""")
+                    - comment는 지금은 서버 템플릿 문장
+                    - 가입 전 달이고 그 달 지출이 없으면 result는 null(리포트 없음). 연동으로 가져온 가입 전 지출이 있으면 리포트를 준다""")
     @GetMapping("/monthly")
     public ApiResponse<MonthlyReportResponse> getMonthly(
             @AuthenticationPrincipal Long userId,

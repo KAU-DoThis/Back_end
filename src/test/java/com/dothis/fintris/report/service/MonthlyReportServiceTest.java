@@ -21,6 +21,7 @@ import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.entity.UserSetting;
+import com.dothis.fintris.user.repository.UserRepository;
 import com.dothis.fintris.user.repository.UserSettingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +62,7 @@ class MonthlyReportServiceTest {
     @Mock BlockTransferRepository blockTransferRepository;
     @Mock SavingGoalRepository savingGoalRepository;
     @Mock UserSettingRepository userSettingRepository;
+    @Mock UserRepository userRepository;
     @InjectMocks MonthlyReportService service;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -92,6 +94,37 @@ class MonthlyReportServiceTest {
                 .rule(rule).displayOrder(id.intValue()).build();
         ReflectionTestUtils.setField(block, "id", id);
         return block;
+    }
+
+    private void signedUpAt(LocalDateTime createdAt) {
+        ReflectionTestUtils.setField(user, "createdAt", createdAt);
+        lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+    }
+
+    @Test
+    @DisplayName("가입 전 달에 지출이 없으면 0원 리포트 대신 리포트 없음(null)")
+    void beforeSignupWithoutSpending() {
+        signedUpAt(LocalDateTime.of(2026, 10, 15, 9, 0));
+
+        assertThat(service.getMonthly(USER_ID, SEP)).isNull();
+    }
+
+    @Test
+    @DisplayName("가입 전 달이라도 연동으로 가져온 지출이 있으면 리포트를 보여 준다")
+    void beforeSignupWithImportedSpending() {
+        signedUpAt(LocalDateTime.of(2026, 10, 15, 9, 0));
+        when(transactionRepository.sumByDay(eq(USER_ID), eq(SEP_1), eq(OCT_1), isNull(), isNull(), isNull()))
+                .thenReturn(List.of(new DayTotal(LocalDate.of(2026, 9, 3), 50_000L)));
+
+        assertThat(service.getMonthly(USER_ID, SEP).spending().total()).isEqualTo(50_000);
+    }
+
+    @Test
+    @DisplayName("가입한 달은 지출이 없어도 0원 리포트를 보여 준다")
+    void signupMonthWithoutSpending() {
+        signedUpAt(LocalDateTime.of(2026, 9, 20, 9, 0));
+
+        assertThat(service.getMonthly(USER_ID, SEP).spending().total()).isZero();
     }
 
     @Test
