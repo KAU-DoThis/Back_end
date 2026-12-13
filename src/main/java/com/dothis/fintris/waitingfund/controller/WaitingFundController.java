@@ -2,9 +2,11 @@ package com.dothis.fintris.waitingfund.controller;
 
 import com.dothis.fintris.global.api.ApiResponse;
 import com.dothis.fintris.global.api.code.GeneralSuccessCode;
+import com.dothis.fintris.waitingfund.dto.AllocationDraftResponse;
 import com.dothis.fintris.waitingfund.dto.AllocationRequest;
 import com.dothis.fintris.waitingfund.dto.AllocationResponse;
 import com.dothis.fintris.waitingfund.dto.WaitingFundListResponse;
+import com.dothis.fintris.waitingfund.service.AllocationDraftService;
 import com.dothis.fintris.waitingfund.service.WaitingFundAllocationService;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,12 +29,24 @@ public class WaitingFundController {
 
     private final WaitingFundService waitingFundService;
     private final WaitingFundAllocationService waitingFundAllocationService;
+    private final AllocationDraftService allocationDraftService;
 
     @Operation(summary = "나눌 돈 목록", description = "남은 금액이 있는 것만, 생긴 순서. 합계(total)를 같이 준다")
     @GetMapping
     public ApiResponse<WaitingFundListResponse> getWaitingFunds(@AuthenticationPrincipal Long userId) {
         return ApiResponse.onSuccess(GeneralSuccessCode.OK,
                 WaitingFundListResponse.of(waitingFundService.getWaitingFunds(userId)));
+    }
+
+    @Operation(summary = "나눌 돈 배분하기 초기값",
+            description = "배분하기 화면(06 절약분 · 06-C 추가 입금)을 열 때 부른다. 요약 카드 내역(절약분이면 목표별 절약액)과 안내 문구, "
+                    + "넣을 수 있는 블록 목록과 처음 채워 둘 금액(suggestedAmount)을 준다. 상태가 나쁜 블록에 모자란 만큼 먼저 넣고, "
+                    + "남는 돈은 첫 목표형 블록에 넣는다. 기본 블록에는 미리 넣지 않는다. 저장하는 것은 없다. "
+                    + "다 나눈 나눌 돈이면 WAITING_FUND_NOT_FOUND")
+    @GetMapping("/{waitingFundId}/allocation-draft")
+    public ApiResponse<AllocationDraftResponse> getAllocationDraft(@AuthenticationPrincipal Long userId,
+                                                                   @PathVariable Long waitingFundId) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, allocationDraftService.getDraft(userId, waitingFundId));
     }
 
     @Operation(summary = "나눌 돈 배분",
