@@ -35,4 +35,10 @@ public interface BlockTransferRepository extends JpaRepository<BlockTransfer, Lo
     @Query("select t from BlockTransfer t where t.toBlock.id = :blockId or t.fromBlock.id = :blockId "
             + "order by t.createdAt asc, t.id asc")
     List<BlockTransfer> findAllOfBlock(@Param("blockId") Long blockId);
+
+    // 거래 목록의 배분 기록: 나눌 돈에서 블록으로 나눈 이동 (blockId를 주면 그 블록으로 간 것만)
+    @Query("select t from BlockTransfer t join t.toBlock b where b.user.id = :userId and t.fromWaitingFund is not null "
+            + "and t.createdAt >= :from and t.createdAt < :to and (:blockId is null or b.id = :blockId)")
+    List<BlockTransfer> findAllocations(@Param("userId") Long userId, @Param("from") LocalDateTime from,
+                                        @Param("to") LocalDateTime to, @Param("blockId") Long blockId);
 }
