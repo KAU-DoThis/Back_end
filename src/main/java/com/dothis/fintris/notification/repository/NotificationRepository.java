@@ -29,6 +29,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     boolean existsByUser_IdAndTypeAndRefIdAndCreatedAtGreaterThanEqual(
             Long userId, NotificationType type, Long refId, LocalDateTime since);
 
+    boolean existsByUser_IdAndTypeAndCreatedAtGreaterThanEqual(Long userId, NotificationType type, LocalDateTime since);
+
     // 오늘 푸시로 보낸 수 (하루 최대 건수 확인용)
     long countByUser_IdAndPushStatusAndPushedAtGreaterThanEqual(Long userId, PushStatus status, LocalDateTime since);
 
