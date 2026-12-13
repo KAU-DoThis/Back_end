@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 // 초불이의 방 입장과 메시지 전달. 대화 기록은 AI 서버가 저장하고, 백엔드는 저장하지 않는다
-// AI 호출(최대 15초) 동안 DB 트랜잭션을 잡지 않도록 이 클래스에는 @Transactional을 두지 않는다
+// AI 응답 대기(최대 40초) 동안 DB 트랜잭션을 잡지 않도록 이 클래스에는 @Transactional을 두지 않는다
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -46,8 +46,9 @@ public class CoachChatService {
     }
 
     public CoachMessageResponse send(Long userId, CoachMessageRequest request) {
-        CoachAiRequest aiRequest = new CoachAiRequest(userId, request.sessionId(), request.text(),
-                blockService.getBlocks(userId, null), waitingFundService.getWaitingFunds(userId));
+        // 메시지마다 새 requestId를 쓴다. 같은 방에서 진행 중인 Job이 있으면 AI가 그 Job에 이어 받는다
+        CoachAiRequest aiRequest = new CoachAiRequest(userId, request.sessionId(), UUID.randomUUID().toString(),
+                request.text(), blockService.getBlocks(userId, null), waitingFundService.getWaitingFunds(userId));
 
         Optional<CoachAiResponse> reply = coachAiClient.chat(aiRequest);
         if (reply.isEmpty()) {
