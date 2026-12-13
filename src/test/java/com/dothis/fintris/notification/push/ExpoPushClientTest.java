@@ -29,7 +29,7 @@ class ExpoPushClientTest {
     @Test
     @DisplayName("긴급 알림은 높은 우선순위로 보낸다")
     void urgentPriority() {
-        assertThat(new PushMessage("ExponentPushToken[a]", "제목", null, null, true).toBody())
-                .containsEntry("priority", "high").doesNotContainKey("body");
+        assertThat(new PushMessage("ExponentPushToken[a]", "제목", null, null, true, null).toBody())
+                .containsEntry("priority", "high").doesNotContainKey("body").doesNotContainKey("categoryId");
     }
 }
