@@ -21,6 +21,7 @@ import java.time.ZoneId;
 // 목표형 블록 알림 감지 (F-09). 동기화가 끝날 때마다 돌린다
 // - 확보 미달(GOAL_BEHIND): 20일부터, 블록 상태가 위험이면(월말 예상 확보율 70% 미만 등) 달마다 한 번
 // - 기한 지남(GOAL_EXPIRED): 목표일이 지났는데 다 못 모았으면 블록마다 한 번
+// - 목표 달성(GOAL_ACHIEVED): 블록 이동·나눌 돈 배분으로 목표 금액을 채우면 블록마다 한 번 (checkAchieved)
 @Component
 @RequiredArgsConstructor
 public class GoalDetector {
@@ -54,6 +55,19 @@ public class GoalDetector {
                 behind(userId, block, today);
             }
         }
+    }
+
+    // 블록에 돈을 넣은 쪽(블록 이동·나눌 돈 배분)이 같은 트랜잭션 안에서 부른다
+    public void checkAchieved(Block block) {
+        if (block.getType() != BlockType.GOAL || block.getTargetAmount() == null || block.getTargetAmount() <= 0
+                || block.getBalance() < block.getTargetAmount()
+                || notifiedSince(block.getUser().getId(), NotificationType.GOAL_ACHIEVED, block,
+                block.getCreatedAt() == null ? LocalDateTime.MIN : block.getCreatedAt())) {
+            return;
+        }
+        notificationService.notify(block.getUser(), NotificationType.GOAL_ACHIEVED,
+                "%s 목표 %,d원을 다 모았어요".formatted(block.getName(), block.getTargetAmount()),
+                "목표형 블록에서 쓰거나, 새 목표를 정할 수 있어요", block.getId());
     }
 
     private void behind(Long userId, Block block, LocalDate today) {

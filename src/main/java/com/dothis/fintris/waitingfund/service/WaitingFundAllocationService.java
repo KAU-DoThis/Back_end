@@ -12,6 +12,7 @@ import com.dothis.fintris.block.service.BlockTransferService;
 import com.dothis.fintris.block.simulation.BlockSimulationService;
 import com.dothis.fintris.block.simulation.SimulateRequest;
 import com.dothis.fintris.global.exception.GeneralException;
+import com.dothis.fintris.notification.service.GoalDetector;
 import com.dothis.fintris.waitingfund.code.WaitingFundErrorCode;
 import com.dothis.fintris.waitingfund.dto.AllocationRequest;
 import com.dothis.fintris.waitingfund.dto.AllocationResponse;
@@ -40,6 +41,7 @@ public class WaitingFundAllocationService {
     private final BlockRepository blockRepository;
     private final BlockTransferRepository blockTransferRepository;
     private final BlockStatusService blockStatusService;
+    private final GoalDetector goalDetector;
 
     @Transactional
     public AllocationResponse allocate(Long userId, Long waitingFundId, AllocationRequest request) {
@@ -79,6 +81,7 @@ public class WaitingFundAllocationService {
         for (Map.Entry<Long, Long> entry : simulation.blockDeltas().entrySet()) {
             Block block = simulation.blocks().get(entry.getKey());
             block.deposit(entry.getValue());
+            goalDetector.checkAchieved(block);
             transfers.add(BlockTransfer.builder()
                     .fromWaitingFund(fund)
                     .toBlock(block)

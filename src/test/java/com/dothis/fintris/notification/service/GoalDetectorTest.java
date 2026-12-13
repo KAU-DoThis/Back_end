@@ -113,4 +113,32 @@ class GoalDetectorTest {
 
         verify(notificationService, never()).notify(any(), any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("목표 금액을 채우면 달성 알림을 블록마다 한 번 남긴다")
+    void achieved() {
+        Block trip = Block.builder().id(7L).user(user).type(BlockType.GOAL).name("여행").balance(1_000_000L)
+                .targetAmount(1_000_000L).build();
+
+        detector.checkAchieved(trip);
+
+        verify(notificationService).notify(user, NotificationType.GOAL_ACHIEVED, "여행 목표 1,000,000원을 다 모았어요",
+                "목표형 블록에서 쓰거나, 새 목표를 정할 수 있어요", 7L);
+    }
+
+    @Test
+    @DisplayName("아직 못 채웠거나 이미 보냈으면 달성 알림을 남기지 않는다")
+    void achievedOnce() {
+        Block notYet = Block.builder().id(7L).user(user).type(BlockType.GOAL).name("여행").balance(999_999L)
+                .targetAmount(1_000_000L).build();
+        Block done = Block.builder().id(8L).user(user).type(BlockType.GOAL).name("노트북").balance(500_000L)
+                .targetAmount(500_000L).build();
+        when(notificationRepository.existsByUser_IdAndTypeAndRefIdAndCreatedAtGreaterThanEqual(
+                eq(USER_ID), eq(NotificationType.GOAL_ACHIEVED), eq(8L), any())).thenReturn(true);
+
+        detector.checkAchieved(notYet);
+        detector.checkAchieved(done);
+
+        verify(notificationService, never()).notify(any(), any(), any(), any(), any());
+    }
 }
