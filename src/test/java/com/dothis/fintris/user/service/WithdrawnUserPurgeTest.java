@@ -11,6 +11,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -95,5 +97,15 @@ class WithdrawnUserPurgeTest {
         new CodefWithdrawnDataPurgeScheduler(consentRepository, purgerMock, linkedAccountService).purgeCodefWithdrawnData();
 
         verify(purgerMock).purgeFinancialData(2L);
+    }
+
+    @Test
+    @DisplayName("탈퇴·철회한 날 + 30일 새벽에 지운다 (안내한 삭제 예정일과 같은 날)")
+    void deletesOnAnnouncedDay() {
+        LocalDate today = LocalDate.of(2026, 12, 31);
+
+        // 12월 1일 23시 59분에 탈퇴·철회 → 12월 31일에 지운다, 12월 2일 0시면 아직 아니다
+        assertThat(WithdrawnUserPurgeScheduler.cutoff(today)).isEqualTo(LocalDateTime.of(2026, 12, 2, 0, 0));
+        assertThat(CodefWithdrawnDataPurgeScheduler.cutoff(today)).isEqualTo(LocalDateTime.of(2026, 12, 2, 0, 0));
     }
 }

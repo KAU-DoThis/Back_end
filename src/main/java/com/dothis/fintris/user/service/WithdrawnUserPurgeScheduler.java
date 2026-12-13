@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class WithdrawnUserPurgeScheduler {
     @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
     public void purgeWithdrawnUsers() {
         // 탈퇴 시각(users.deleted_at)을 서버 기본 시간대로 저장하므로 같은 기준으로 비교한다
-        List<Long> userIds = userRepository.findIdsWithdrawnBefore(LocalDateTime.now().minusDays(RETENTION_DAYS));
+        List<Long> userIds = userRepository.findIdsWithdrawnBefore(cutoff(LocalDate.now()));
         int failed = 0;
         for (Long userId : userIds) {
             try {
@@ -47,5 +48,10 @@ public class WithdrawnUserPurgeScheduler {
         } catch (RuntimeException e) {
             log.warn("삭제 전 연동 해제 실패: userId={}, type={}", userId, e.getClass().getSimpleName());
         }
+    }
+
+    // 오늘이 기준일(탈퇴·철회한 날) + 30일이면 지운다. 안내한 삭제 예정일과 같은 날이 되도록 하루 단위로 자른다
+    static LocalDateTime cutoff(LocalDate today) {
+        return today.minusDays(RETENTION_DAYS - 1).atStartOfDay();
     }
 }
