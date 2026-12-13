@@ -1147,7 +1147,7 @@ ImpactList(`/blocks/simulate`)와 제안 카드(`SuggestionCard`) 문장은 **�
 | F-08 | 목표 지키기 대안 (16) | GET | `/goals/{blockId}/alternatives` |
 | F-11 | 블록 상태 변경 이력 | GET | `/blocks/{blockId}/status-logs` |
 | F-12·F-14 | 월간 리포트 (08) | GET | `/reports/monthly?month=2026-09` (month 비우면 지난달) |
-| F-16 | 초불이 대화 (07) | GET / POST | `/coach/room`, `/coach/room/messages`, `/coach/proposals/{id}/accept·reject·undo` (아래 11-2) |
+| F-16 | 초불이 대화 (07) | GET / POST | `/coach/room`, `/coach/room/jobs`, `/coach/room/jobs/{jobId}`, `/coach/room/messages`, `/coach/proposals/{id}/accept·reject·undo` (아래 11-2) |
 | F-23 | 플랜 비교 / 구독 검증 (18) | GET / POST | `/plans`, `/subscriptions/verify` |
 | F-24 | 블록 연계 상품 비교 (19) | GET | `/blocks/{blockId}/products?type=SAVINGS\|PARKING` |
 
@@ -1162,15 +1162,41 @@ ImpactList(`/blocks/simulate`)와 제안 카드(`SuggestionCard`) 문장은 **�
 **방 입장** `GET /coach/room`
 ```json
 { "sessionId": "6f1c2e0a-3b7d-4c55-9a1e-2d8f0b9c7a41", "greeting": "안녕하세요! 오늘은 뭘 도와드릴까요?",
-  "suggestions": ["이번 달 생활비 얼마 남았어?", "어디서 돈을 아낄 수 있을까?", "여행 블록에서 생활비로 5만원 옮겨줘"] }
+  "suggestions": ["이번 달 생활비 얼마 남았어?", "어디서 돈을 아낄 수 있을까?", "여행 블록에서 생활비로 5만원 옮겨줘"],
+  "mood": "NEUTRAL", "moodScore": 70 }
 ```
 - `suggestions`: 추천 질문 3개. 누르면 그 글자를 일반 메시지로 보낸다
+- `mood`·`moodScore`: 초불이 기분(아래 "초불이 기분"). 말 걸기 답에도 같은 칸이 붙는다
 
-**말 걸기** `POST /coach/room/messages`
+**초불이 기분** (서버 계산)
+- 점수(0~100): 100점에서 주의 블록마다 −15, 위험 블록마다 −30. 0 아래로 내려가지 않고, 블록이 없으면 50
+- 점수 → 기분: 80 이상 `HAPPY` · 50~79 `NEUTRAL` · 20~49 `WORRIED` · 20 미만 `SAD`
+- `ANGRY`: 소진 속도 경고를 무시했을 때. 최근 7일 안에 받은 `BURN_RATE` 경고(블록마다 가장 최근 것, 지운 블록 제외) 뒤로 3일 이상 지났고, 경고 다음 날~어제 하루 평균 지출이 경고 날 포함 7일 하루 평균보다 크면 다른 기분보다 먼저 `ANGRY`. 점수는 그대로 둔다
+- 방 입장·말 걸기 때 지금 블록 상태로 다시 정한다. AI 서버에는 `mood: { "type": "neutral" }`(소문자)로 같이 보낸다
+
+**말 걸기 (진행 상황 보며 기다리기)** `POST /coach/room/jobs` → `GET /coach/room/jobs/{jobId}?sessionId=&messageSeq=`
+Request는 `POST /coach/room/messages`와 같다. 접수만 하고 바로 돌려준다.
+```json
+{ "jobId": "e2a6d92b-2153-4486-8e1a-51603d61ae37", "messageSeq": 1, "status": "THINKING", "message": null, "plan": null, "reply": null }
+```
+조회 응답 (`THINKING`이면 1초 뒤 다시 조회):
+```json
+{ "jobId": "e2a6d92b-…", "messageSeq": 1, "status": "THINKING", "message": "블록을 확인하고 이동 제안을 준비할게요.",
+  "plan": { "title": "여행 자금 이동 준비", "steps": [ { "title": "현재 블록 확인", "status": "COMPLETED" }, { "title": "이동 미리보기", "status": "RUNNING" } ] },
+  "reply": null }
+```
+- `DONE`이면 `reply`에 아래 "말 걸기" 응답과 같은 모양(기분 포함)이 들어간다. 끝난 답은 1시간 동안 같은 답을 주므로 여러 번 조회해도 이동 제안이 두 번 생기지 않는다
+- AI 서버가 접수하지 못하면 `jobId: null`, `status: DONE`, `reply.aiAvailable: false`로 바로 끝난다
+- `plan.steps[].status`: `PENDING` · `RUNNING` · `COMPLETED` · `FAILED` · `INTERRUPTED`. 단순 대화는 `plan: null`
+- `jobId`는 영문·숫자·`-` 64자까지, `sessionId`는 필수
+
+**말 걸기 (답이 올 때까지 기다리기)** `POST /coach/room/messages`
+> FE가 위 Job 방식으로 바꾸면 없앤다.
+
 Request `{ "sessionId": "6f1c…", "text": "여행에서 생활비로 5만원 옮겨줘" }` (`text` 최대 500자)
 ```json
 { "text": "한 달 목표 지출액은 얼마로 할까요?", "card": null, "aiAvailable": true,
-  "choices": ["5만원", "6만원"], "allowFreeText": true }
+  "choices": ["5만원", "6만원"], "allowFreeText": true, "mood": "NEUTRAL", "moodScore": 70 }
 ```
 - `aiAvailable: false`: AI 서버가 답하지 못해 고정 문장으로 답함
 - `choices`: 초불이가 되물을 때 고를 수 있는 답. 누르면 그 글자를 일반 메시지로 보낸다. 없으면 빈 배열
