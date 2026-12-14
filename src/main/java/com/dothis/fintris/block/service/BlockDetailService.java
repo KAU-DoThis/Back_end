@@ -230,8 +230,15 @@ public class BlockDetailService {
         transactionRepository.sumBlockSpentByDay(block.getId(), block.getStartDate().atStartOfDay(),
                         block.getDueDate().plusDays(1).atStartOfDay())
                 .forEach(day -> spentByDate.put(day.date(), day.total()));
-        return BurnCalculator.calculate(monthlyAmount, block.getStartDate(), block.getDueDate(), today,
-                block.getBalance(), spentByDate);
+        BlockDetailResponse.Burn burn = BurnCalculator.calculate(monthlyAmount, block.getStartDate(),
+                block.getDueDate(), today, block.getBalance(), spentByDate);
+        if (burn == null) {
+            return null;
+        }
+        // 그래프와 같은 기간(시작일~오늘, 기간이 끝났으면 마지막 날까지)
+        LocalDate last = today.isAfter(block.getDueDate()) ? block.getDueDate() : today;
+        return burn.withCashRatio(transactionRepository.sumBlockCashSpent(block.getId(),
+                block.getStartDate().atStartOfDay(), last.plusDays(1).atStartOfDay()));
     }
 
     private BlockDetailResponse.Payment payment(Transaction transaction, Integer payDay) {

@@ -7,6 +7,7 @@ import com.dothis.fintris.coach.client.CoachAiClient;
 import com.dothis.fintris.coach.client.CoachAiJob;
 import com.dothis.fintris.coach.client.CoachAiRequest;
 import com.dothis.fintris.coach.client.CoachAiResponse;
+import com.dothis.fintris.coach.client.CoachFinanceSnapshot;
 import com.dothis.fintris.coach.dto.CoachJobResponse;
 import com.dothis.fintris.coach.dto.CoachMessageRequest;
 import com.dothis.fintris.coach.dto.CoachMessageResponse;
@@ -17,6 +18,7 @@ import com.dothis.fintris.coach.entity.Mood;
 import com.dothis.fintris.coach.entity.ProposalStatus;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -33,6 +35,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,7 +52,15 @@ class CoachChatServiceTest {
     @Mock WaitingFundService waitingFundService;
     @Mock IgnoredWarningFinder ignoredWarningFinder;
     @Mock SavingGoalProposalService savingGoalProposalService;
+    @Mock CoachFinanceSnapshotBuilder financeSnapshotBuilder;
     @InjectMocks CoachChatService service;
+
+    @BeforeEach
+    void emptyFinance() {
+        lenient().when(financeSnapshotBuilder.build(any(), any())).thenReturn(new CoachFinanceSnapshot(
+                new CoachFinanceSnapshot.Coverage(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 12, 15), true),
+                List.of(), List.of(), List.of()));
+    }
 
     @Test
     void 입장하면_대화_id와_기분에_맞는_인사를_준다() {

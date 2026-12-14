@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -46,6 +47,22 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.OUT
             """)
     List<Transaction> findOutgoingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
+
+    // 개발 서버 시연 거래 날짜 옮기기. 블록에 반영되지 않은 거래의 날짜 열만 고친다 (고친 행 수)
+    @Modifying
+    @Query("update Transaction t set t.occurredAt = :occurredAt where t.id = :id and t.block is null")
+    int moveUnreflectedOccurredAt(@Param("id") Long id, @Param("occurredAt") LocalDateTime occurredAt);
+
+    // 블록 제안의 월 평균 수입. sumTotals의 들어온 돈과 같은 기준이다
+    // 입금은 모두 소비 제외(excluded)라 excluded로 거르지 않고, 본인 계좌 이동(SELF_TRANSFER)·더치페이 받은 돈만 뺀다
+    @Query("""
+            select sum(t.amount) from Transaction t left join t.category c
+              left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
+            where t.user.id = :userId and t.occurredAt >= :from and t.isCanceled = false
+              and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.IN
+              and (c.code is null or c.code <> 'SELF_TRANSFER') and d.id is null
+            """)
+    Long sumIncomingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
 
     // 블록 반영을 다시 맞출 후보. 취소·소비 제외된 거래도 되돌려야 해서 함께 고른다
     @Query("""
@@ -107,6 +124,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<DayTotal> sumBlockSpentByDay(@Param("blockId") Long blockId,
                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    // 블록 상세 소진 속도의 현금 비율. 빠른 입력(MANUAL)으로 적은 지출만 위와 같은 방식(더치페이면 내 몫)으로 더한다
+    @Query("""
+            select coalesce(sum(coalesce(d.myShare, t.amount)), 0)
+            from Transaction t
+              left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
+            where t.block.id = :blockId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
+              and t.source = com.dothis.fintris.transaction.entity.TransactionSource.MANUAL
+            """)
+    long sumBlockCashSpent(@Param("blockId") Long blockId,
+                           @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
     @Query("""
             select t from Transaction t
@@ -120,6 +148,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                 @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
                                 @Param("status") TransactionStatus status, Pageable pageable);
+
+    // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함)를 최신순으로, 개수를 정해 가져온다
+    @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
+    @Query("""
+            select t from Transaction t
+            where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to
+            order by t.occurredAt desc, t.id desc
+            """)
+    List<Transaction> findRecentForCoach(@Param("userId") Long userId, @Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to, Pageable pageable);
 
     // 취소된 거래는 빼고, 소비 제외 거래는 쓴 돈에서만 뺀다
     // v5에서는 입금도 소비 제외라 들어온 돈은 excluded 대신 본인 계좌 이동(SELF_TRANSFER)만 뺀다
