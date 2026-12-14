@@ -16,6 +16,7 @@ import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.transaction.entity.TransactionSource;
 import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.transaction.repository.BlockSpent;
+import com.dothis.fintris.transaction.repository.DayTotal;
 import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
@@ -100,6 +101,24 @@ class BlockDetailServiceTest {
         // 오늘이 기간 마지막 날(남은 1일)이라 아침 잔액 100,000원이 오늘 가능 금액이다
         assertThat(detail.today()).isEqualTo(new BlockDetailResponse.Today(100_000L, 12_300L, 87_700L));
         assertThat(detail.recentTransactions()).hasSize(5);
+    }
+
+    @Test
+    @DisplayName("사용형: 소진 속도에 쓴 돈 중 직접 적은 현금 비율을 반올림해 넣는다")
+    void spendingCashRatio() {
+        given(Block.builder().user(user).type(BlockType.SPENDING).name("생활비").balance(87_700L)
+                .isDefault(true).startDate(today.withDayOfMonth(1)).dueDate(today)
+                .rule(new BlockRule(1_500_000L, 1, null, null, null, null, null)).displayOrder(1).build());
+        when(transactionRepository.sumBlockSpent(eq(10L), any(), any())).thenReturn(new BlockSpent(0L, 0L));
+        when(transactionRepository.sumBlockSpentByDay(eq(10L), any(), any()))
+                .thenReturn(List.of(new DayTotal(today, 30_000L)));
+        when(transactionRepository.sumBlockCashSpent(eq(10L), any(), any())).thenReturn(10_000L);
+
+        BlockDetailResponse.SpendingDetail detail =
+                (BlockDetailResponse.SpendingDetail) service.getDetail(USER_ID, 10L).detail();
+
+        assertThat(detail.burn().actualSpent()).isEqualTo(30_000L);
+        assertThat(detail.burn().cashRatio()).isEqualTo(33);
     }
 
     @Test

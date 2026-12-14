@@ -97,8 +97,15 @@ public record BlockDetailResponse(
             @Schema(description = "기간 시작부터 오늘까지 쓴 돈", example = "550000") long actualSpent,
             @Schema(description = "기간 시작부터 오늘까지 하루 한 점") List<BurnPoint> series,
             @Schema(description = "지금 속도면 잔액이 바닥나는 날. 기간 안에 안 바닥나면 null", example = "2026-10-28")
-            LocalDate expectedDepletionDate
+            LocalDate expectedDepletionDate,
+            @Schema(description = "쓴 돈 중 빠른 입력으로 직접 적은 현금 비율(%), 반올림. 쓴 돈이 없으면 null", example = "12")
+            Integer cashRatio
     ) {
+        // 현금 비율은 블록 거래를 따로 모아야 해서 서비스에서 붙인다
+        public Burn withCashRatio(long cashSpent) {
+            Integer ratio = actualSpent > 0 ? (int) Math.round(cashSpent * 100.0 / actualSpent) : null;
+            return new Burn(paceDiffRate, paceLabel, actualSpent, series, expectedDepletionDate, ratio);
+        }
     }
 
     public record BurnPoint(

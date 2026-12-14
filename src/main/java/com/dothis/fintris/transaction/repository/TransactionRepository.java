@@ -115,6 +115,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<DayTotal> sumBlockSpentByDay(@Param("blockId") Long blockId,
                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    // 블록 상세 소진 속도의 현금 비율. 빠른 입력(MANUAL)으로 적은 지출만 위와 같은 방식(더치페이면 내 몫)으로 더한다
+    @Query("""
+            select coalesce(sum(coalesce(d.myShare, t.amount)), 0)
+            from Transaction t
+              left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
+            where t.block.id = :blockId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
+              and t.source = com.dothis.fintris.transaction.entity.TransactionSource.MANUAL
+            """)
+    long sumBlockCashSpent(@Param("blockId") Long blockId,
+                           @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
     @Query("""
             select t from Transaction t
