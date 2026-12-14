@@ -36,7 +36,7 @@ final class BurnCalculator {
 
         Integer paceDiffRate = planned > 0 ? (int) Math.round((actual - planned) * 100.0 / planned) : null;
         return new BlockDetailResponse.Burn(paceDiffRate, paceLabel(paceDiffRate), actual, series,
-                depletionDate(balance, actual, ChronoUnit.DAYS.between(start, last) + 1, last, end));
+                depletionDate(balance, actual, ChronoUnit.DAYS.between(start, last) + 1, last, end), null);
     }
 
     static String paceLabel(Integer paceDiffRate) {

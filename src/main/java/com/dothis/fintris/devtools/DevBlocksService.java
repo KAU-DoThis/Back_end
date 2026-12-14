@@ -1,5 +1,6 @@
 package com.dothis.fintris.devtools;
 
+import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.global.exception.GeneralException;
@@ -69,6 +70,23 @@ public class DevBlocksService {
             }
         }
         return new DevBlocksConfirmedAtResponse(confirmedAt, reconciled, skipped);
+    }
+
+    // 목표 블록 PATCH는 지난 기한을 막아서(BLOCK_INVALID_DUE_DATE), 기한 지난 목표 시연용으로 검사 없이 바꾼다
+    public DevGoalDatesResponse changeGoalDates(Long userId, Long blockId, LocalDate startDate, LocalDate dueDate) {
+        return transactionTemplate.execute(status -> {
+            Block block = blockRepository.findByIdAndDeletedAtIsNull(blockId)
+                    .filter(found -> found.getUser().getId().equals(userId))
+                    .filter(found -> found.getType() == BlockType.GOAL)
+                    .orElseThrow(() -> GeneralException.of(DevToolsErrorCode.DEV_GOAL_BLOCK_NOT_FOUND));
+            LocalDate newStart = startDate != null ? startDate : block.getStartDate();
+            LocalDate newDue = dueDate != null ? dueDate : block.getDueDate();
+            if (newStart != null && newDue != null && newStart.isAfter(newDue)) {
+                throw GeneralException.of(DevToolsErrorCode.DEV_GOAL_DATES_INVALID);
+            }
+            block.update(null, null, null, null, startDate, dueDate, null);
+            return new DevGoalDatesResponse(block.getId(), block.getStartDate(), block.getDueDate());
+        });
     }
 
     // 바뀌었으면 true, 그대로면 false, 충돌로 못 맞췄으면 null
