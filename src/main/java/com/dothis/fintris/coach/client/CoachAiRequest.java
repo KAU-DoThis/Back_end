@@ -1,12 +1,14 @@
 package com.dothis.fintris.coach.client;
 
 import com.dothis.fintris.block.dto.BlockResponse;
+import com.dothis.fintris.saving.dto.SavingGoalResponse;
 import com.dothis.fintris.waitingfund.dto.WaitingFundResponse;
 
 import java.util.List;
 
 // Spring → AI 서버. AI가 백엔드에 블록을 직접 조회하기 전까지는 블록·나눌 돈 정보를 매번 같이 보낸다
 // sessionId: 방에 들어올 때 발급. AI 서버가 이 값으로 이번 대화를 묶어 기록한다
+// transactionCoverage·transactions·categories·savingGoals: 쓴 돈 조회와 절약 목표 제안에 쓰는 자료 (CoachFinanceSnapshot)
 // mood: 백엔드가 블록 상태로 정한 초불이 기분. AI는 말투 배경으로만 쓴다 (type은 소문자 happy·neutral·worried·sad·angry)
 // requestId: 메시지마다 새로 만드는 멱등 키(1~128자). 같은 키로 다시 보내면 AI가 기존 Job을 돌려준다
 public record CoachAiRequest(
@@ -16,7 +18,11 @@ public record CoachAiRequest(
         String text,
         List<BlockResponse> blocks,
         List<WaitingFundResponse> waitingFunds,
-        AiMood mood
+        AiMood mood,
+        CoachFinanceSnapshot.Coverage transactionCoverage,
+        List<CoachFinanceSnapshot.Transaction> transactions,
+        List<CoachFinanceSnapshot.Category> categories,
+        List<SavingGoalResponse> savingGoals
 ) {
 
     public record AiMood(String type) {

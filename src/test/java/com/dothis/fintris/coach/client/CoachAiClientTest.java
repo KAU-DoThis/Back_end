@@ -10,6 +10,8 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,7 +31,14 @@ class CoachAiClientTest {
     private static final String STATUS_PATH = "/internal/ai/jobs/job-1?userId=123&sessionId=room-1";
     private static final CoachAiRequest REQUEST =
             new CoachAiRequest(123L, "room-1", "req-1", "여행으로 5만원 옮겨줘", List.of(), List.of(),
-                    new CoachAiRequest.AiMood("neutral"));
+                    new CoachAiRequest.AiMood("neutral"),
+                    new CoachFinanceSnapshot.Coverage(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 12, 15), true),
+                    List.of(new CoachFinanceSnapshot.Transaction(201L, LocalDateTime.of(2026, 12, 3, 12, 0), 24_000L,
+                            "OUT", "배민", "CARD", new CoachFinanceSnapshot.CategoryRef(12L, "DELIVERY_DINING", "배달/외식"),
+                            "CONFIRMED", "AUTO", null, false, false, false, new CoachFinanceSnapshot.DutchPay(12_000L),
+                            new CoachFinanceSnapshot.BlockRef(1L, "생활비"))),
+                    List.of(new CoachFinanceSnapshot.Category(12L, "DELIVERY_DINING", "배달/외식", "EXPENSE")),
+                    List.of());
 
     private MockRestServiceServer server;
     private CoachAiClient client;
@@ -71,6 +80,17 @@ class CoachAiClientTest {
                 .andExpect(jsonPath("$.requestId").value("req-1"))
                 .andExpect(jsonPath("$.sessionId").value("room-1"))
                 .andExpect(jsonPath("$.mood.type").value("neutral"))
+                // AI(app/schemas/finance.py)가 읽는 키 이름·형식
+                .andExpect(jsonPath("$.transactionCoverage.from").value("2026-09-01"))
+                .andExpect(jsonPath("$.transactionCoverage.complete").value(true))
+                .andExpect(jsonPath("$.transactions[0].transactionId").value(201))
+                .andExpect(jsonPath("$.transactions[0].occurredAt").value("2026-12-03T12:00:00"))
+                .andExpect(jsonPath("$.transactions[0].category.code").value("DELIVERY_DINING"))
+                .andExpect(jsonPath("$.transactions[0].isCanceled").value(false))
+                .andExpect(jsonPath("$.transactions[0].isOwnAccountTransfer").value(false))
+                .andExpect(jsonPath("$.transactions[0].dutchPay.myShare").value(12000))
+                .andExpect(jsonPath("$.categories[0].type").value("EXPENSE"))
+                .andExpect(jsonPath("$.savingGoals").isArray())
                 .andRespond(withStatus(HttpStatus.ACCEPTED).contentType(MediaType.APPLICATION_JSON).body(body));
     }
 
