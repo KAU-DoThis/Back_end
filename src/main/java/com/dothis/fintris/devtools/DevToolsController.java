@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -55,8 +56,21 @@ public class DevToolsController {
                 devBlocksService.moveBlocksConfirmedAt(userId, request.confirmedAt()));
     }
 
+    @Operation(summary = "목표 블록 기간 바꾸기",
+            description = "목표형 블록의 시작일·기한을 과거 날짜로도 바꾼다 (기한 지난 목표·달성 화면 시연용). "
+                    + "보낸 값만 바꾼다. 내 목표형 블록이 아니면 404 DEV_GOAL_BLOCK_NOT_FOUND, "
+                    + "시작일이 기한보다 늦으면 400 DEV_GOAL_DATES_INVALID")
+    @PutMapping("/blocks/{blockId}/goal-dates")
+    public ApiResponse<DevGoalDatesResponse> changeGoalDates(@AuthenticationPrincipal Long userId,
+                                                             @PathVariable Long blockId,
+                                                             @Valid @RequestBody DevGoalDatesRequest request) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK,
+                devBlocksService.changeGoalDates(userId, blockId, request.startDate(), request.dueDate()));
+    }
+
     @Operation(summary = "시연 거래 3개월치 넣기",
-            description = "대학생 1명의 가짜 거래 197건(2026-08-12~11-11, 분류 결과 포함)을 테스트 계좌에 넣는다. "
+            description = "대학생 1명의 가짜 거래 3개월치 197건(분류 결과 포함)을 테스트 계좌에 넣는다. "
+                    + "가장 늦은 거래가 어제가 되게 날짜를 옮기고, 이미 넣은 거래도 블록에 반영 전이면 다시 옮긴다. "
                     + "블록 확정 전에 넣어야 구성안에 고정지출(월세·통신비·멜론·넷플릭스)이 잡힌다. "
                     + "블록에는 반영하지 않고, 여러 번 눌러도 중복되지 않는다")
     @PostMapping("/demo-transactions")

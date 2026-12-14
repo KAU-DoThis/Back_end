@@ -1,9 +1,13 @@
 package com.dothis.fintris.devtools;
 
+import com.dothis.fintris.block.entity.Block;
+import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.transaction.service.BlockReflectionService;
+import com.dothis.fintris.user.entity.AuthProvider;
+import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.entity.UserSetting;
 import com.dothis.fintris.user.repository.UserSettingRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,9 +18,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -97,5 +103,41 @@ class DevBlocksServiceTest {
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(DevToolsErrorCode.DEV_CONFIRMED_AT_IN_FUTURE);
         verify(transactionRepository, never()).findOutgoingIdsSince(any(), any());
+    }
+
+    private Block goalBlock() {
+        User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
+        ReflectionTestUtils.setField(user, "id", USER_ID);
+        Block block = Block.builder().user(user).type(BlockType.GOAL).name("여행").balance(0L)
+                .startDate(LocalDate.of(2026, 12, 1)).dueDate(LocalDate.of(2027, 3, 1)).displayOrder(1).build();
+        ReflectionTestUtils.setField(block, "id", 7L);
+        return block;
+    }
+
+    @Test
+    @DisplayName("목표 블록 기한을 과거로 바꾸고, 보내지 않은 시작일은 그대로 둔다")
+    void changesGoalDueDateToPast() {
+        Block block = goalBlock();
+        when(blockRepository.findByIdAndDeletedAtIsNull(7L)).thenReturn(Optional.of(block));
+
+        DevGoalDatesResponse response = service.changeGoalDates(USER_ID, 7L, LocalDate.of(2026, 9, 1),
+                LocalDate.of(2026, 12, 10));
+
+        assertThat(response).isEqualTo(new DevGoalDatesResponse(7L, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 12, 10)));
+    }
+
+    @Test
+    @DisplayName("다른 사람 블록이거나 목표형이 아니면 404, 시작일이 기한보다 늦으면 400")
+    void rejectsInvalidGoalDates() {
+        Block block = goalBlock();
+        when(blockRepository.findByIdAndDeletedAtIsNull(7L)).thenReturn(Optional.of(block));
+
+        assertThatThrownBy(() -> service.changeGoalDates(2L, 7L, null, LocalDate.of(2026, 11, 1)))
+                .isInstanceOf(GeneralException.class)
+                .extracting("code").isEqualTo(DevToolsErrorCode.DEV_GOAL_BLOCK_NOT_FOUND);
+        assertThatThrownBy(() -> service.changeGoalDates(USER_ID, 7L, null, LocalDate.of(2026, 11, 1)))
+                .isInstanceOf(GeneralException.class)
+                .extracting("code").isEqualTo(DevToolsErrorCode.DEV_GOAL_DATES_INVALID);
+        assertThat(block.getDueDate()).isEqualTo(LocalDate.of(2027, 3, 1));
     }
 }
