@@ -149,6 +149,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                 @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
                                 @Param("status") TransactionStatus status, Pageable pageable);
 
+    // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함)를 최신순으로, 개수를 정해 가져온다
+    @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
+    @Query("""
+            select t from Transaction t
+            where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to
+            order by t.occurredAt desc, t.id desc
+            """)
+    List<Transaction> findRecentForCoach(@Param("userId") Long userId, @Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to, Pageable pageable);
+
     // 취소된 거래는 빼고, 소비 제외 거래는 쓴 돈에서만 뺀다
     // v5에서는 입금도 소비 제외라 들어온 돈은 excluded 대신 본인 계좌 이동(SELF_TRANSFER)만 뺀다
     // 본인 계좌 이동 입금은 분류 전엔 카테고리가 없다. 분류 때 isOwnAccountTransfer로 보내 SELF_TRANSFER가 되면 빠진다
