@@ -67,7 +67,7 @@ public class BlockProposalService {
     private static final List<String> ADDABLE_PRESETS = List.of("SAVING", "EMERGENCY", "TRAVEL");
 
     // 구성안 조회: 최근 3달 거래에서 찾은 고정지출을 먼저 채우고, 남은 돈으로 기본 생활비 블록을 제안한다
-    // TODO: 월 평균 수입을 채우고 reason은 AI 문장(실패 시 템플릿)으로 바꾼다
+    // TODO: reason은 AI 문장(실패 시 템플릿)으로 바꾼다
     public BlockProposalResponse getProposals(Long userId) {
         long linked = linkedBalance(userId);
         long available = Math.max(0, unassigned(userId, linked));
@@ -98,7 +98,7 @@ public class BlockProposalService {
         long allocated = proposals.stream().mapToLong(BlockProposalResponse.Proposal::balance).sum();
 
         return new BlockProposalResponse(
-                new BlockProposalResponse.Summary(null, recurring.size(), linked, allocated, available - allocated),
+                new BlockProposalResponse.Summary(monthlyAvgIncome(userId, today), recurring.size(), linked, allocated, available - allocated),
                 proposals, ADDABLE_PRESETS, false);
     }
 
@@ -140,6 +140,12 @@ public class BlockProposalService {
     // 고정지출 탐지와 3달 평균에 쓰는 출금 (취소 거래 제외)
     private List<Transaction> recentOutgoing(Long userId, LocalDate today) {
         return transactionRepository.findOutgoingSince(userId, today.minusMonths(3).withDayOfMonth(1).atStartOfDay());
+    }
+
+    // 최근 3달(오늘부터 거꾸로) 입금의 월 평균, 100원 내림. 입금이 없으면 null
+    private Long monthlyAvgIncome(Long userId, LocalDate today) {
+        Long total = transactionRepository.sumIncomingSince(userId, today.minusMonths(3).atStartOfDay());
+        return total == null || total == 0 ? null : total / 3 / 100 * 100;
     }
 
     // 최근 3달(오늘부터 거꾸로) 생활비로 쓴 돈의 월 평균, 100원 내림. 소비 제외 거래와 고정지출 납부는 뺀다

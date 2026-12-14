@@ -47,6 +47,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             """)
     List<Transaction> findOutgoingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
 
+    // 블록 제안의 월 평균 수입. 취소·소비 제외(내 계좌 간 이체 등)는 빼고 입금 합만 구한다
+    @Query("""
+            select sum(t.amount) from Transaction t
+            where t.user.id = :userId and t.occurredAt >= :from and t.isCanceled = false and t.excluded = false
+              and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.IN
+            """)
+    Long sumIncomingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
+
     // 블록 반영을 다시 맞출 후보. 취소·소비 제외된 거래도 되돌려야 해서 함께 고른다
     @Query("""
             select t.id from Transaction t

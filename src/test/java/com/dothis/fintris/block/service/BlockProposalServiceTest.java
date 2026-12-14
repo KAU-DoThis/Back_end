@@ -119,6 +119,21 @@ class BlockProposalServiceTest {
     }
 
     @Test
+    void 월_평균_수입은_최근_3달_입금_합을_3으로_나눠_100원_내림한다() {
+        linkedBalance(2_000_000);
+        when(transactionRepository.sumIncomingSince(any(), any())).thenReturn(10_000_050L);
+
+        assertThat(service.getProposals(USER_ID).summary().monthlyAvgIncome()).isEqualTo(3_333_300L);
+    }
+
+    @Test
+    void 입금이_없으면_월_평균_수입은_null이다() {
+        linkedBalance(2_000_000);
+
+        assertThat(service.getProposals(USER_ID).summary().monthlyAvgIncome()).isNull();
+    }
+
+    @Test
     void 구성안을_잔액과_함께_만들고_남은_돈은_나눌_돈으로_둔다() {
         // 시안 04: 연동 잔액 4,920,000 중 4,800,000을 블록에 나눔 → 120,000 남음
         linkedBalance(4_920_000);
