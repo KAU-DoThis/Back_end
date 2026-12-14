@@ -103,7 +103,8 @@ public record BlockDetailResponse(
     ) {
         // 현금 비율은 블록 거래를 따로 모아야 해서 서비스에서 붙인다
         public Burn withCashRatio(long cashSpent) {
-            Integer ratio = actualSpent > 0 ? (int) Math.round(cashSpent * 100.0 / actualSpent) : null;
+            // 금액은 정수로만 계산한다: 반올림 = (현금 × 200 + 쓴 돈) ÷ (쓴 돈 × 2)
+            Integer ratio = actualSpent > 0 ? (int) ((cashSpent * 200 + actualSpent) / (actualSpent * 2)) : null;
             return new Burn(paceDiffRate, paceLabel, actualSpent, series, expectedDepletionDate, ratio);
         }
     }
