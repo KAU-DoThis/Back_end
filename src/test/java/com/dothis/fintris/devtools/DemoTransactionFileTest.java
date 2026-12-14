@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,5 +33,15 @@ class DemoTransactionFileTest {
         assertThat(demo.stream().filter(DemoTransaction::excluded)).hasSize(14);
         assertThat(demo.stream().filter(transaction -> "NEEDS_REVIEW".equals(transaction.status()))).hasSize(4);
         assertThat(demo.stream().filter(transaction -> "IN".equals(transaction.direction()))).hasSize(10);
+    }
+
+    @Test
+    @DisplayName("시연 거래를 옮길 날수는 가장 늦은 거래(11/11)가 어제가 되게 정한다")
+    void shiftsLatestToYesterday() {
+        long days = DevDemoService.shiftDays(demo, LocalDate.of(2026, 12, 14));
+
+        assertThat(days).isEqualTo(32);
+        assertThat(demo.stream().map(transaction -> transaction.occurredAt().plusDays(days).toLocalDate())
+                .max(LocalDate::compareTo)).contains(LocalDate.of(2026, 12, 13));
     }
 }
