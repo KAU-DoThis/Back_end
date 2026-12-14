@@ -6,6 +6,7 @@ import com.dothis.fintris.coach.client.CoachAiClient;
 import com.dothis.fintris.coach.client.CoachAiJob;
 import com.dothis.fintris.coach.client.CoachAiRequest;
 import com.dothis.fintris.coach.client.CoachAiResponse;
+import com.dothis.fintris.coach.client.CoachFinanceSnapshot;
 import com.dothis.fintris.coach.dto.CoachJobResponse;
 import com.dothis.fintris.coach.dto.CoachMessageRequest;
 import com.dothis.fintris.coach.dto.CoachMessageResponse;
@@ -22,6 +23,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,6 +47,7 @@ public class CoachChatService {
             "어디서 돈을 아낄 수 있을까?",
             "여행 블록에서 생활비로 5만원 옮겨줘");
     static final String AI_UNAVAILABLE_TEXT = "초불이가 잠깐 자리를 비웠어요. 블록 옮기기는 블록 화면에서 할 수 있어요.";
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     static final Duration FINISHED_TTL = Duration.ofHours(1);
     static final String SAVING_GOAL_RETRY_TEXT = "어떤 지출을 줄여 볼지 다시 말해 주세요.";
     static final String TRANSFER_RETRY_TEXT = "어느 블록에서 어디로 얼마를 옮길지 다시 말해 주세요.";
@@ -56,6 +60,7 @@ public class CoachChatService {
     // 끝난 답. 서버 한 대 기준 메모리에 두고, AI가 Job을 지우는 시간(1시간)이 지나면 버린다
     private final Map<String, Finished> finished = new ConcurrentHashMap<>();
     private final SavingGoalProposalService savingGoalProposalService;
+    private final CoachFinanceSnapshotBuilder financeSnapshotBuilder;
 
     private record Finished(CoachJobResponse response, Instant at) {
     }
@@ -129,9 +134,11 @@ public class CoachChatService {
     // 메시지마다 새 requestId를 쓴다. 같은 방에서 진행 중인 Job이 있으면 AI가 그 Job에 이어 받는다
     private CoachAiRequest aiRequest(Long userId, CoachMessageRequest request, List<BlockResponse> blocks,
                                      MoodCalculator.Result mood) {
+        CoachFinanceSnapshot finance = financeSnapshotBuilder.build(userId, LocalDate.now(KST));
         return new CoachAiRequest(userId, request.sessionId(), UUID.randomUUID().toString(),
                 request.text(), blocks, waitingFundService.getWaitingFunds(userId),
-                new CoachAiRequest.AiMood(mood.mood().name().toLowerCase(Locale.ROOT)));
+                new CoachAiRequest.AiMood(mood.mood().name().toLowerCase(Locale.ROOT)),
+                finance.transactionCoverage(), finance.transactions(), finance.categories(), finance.savingGoals());
     }
 
     private CoachMessageResponse toMessage(Long userId, Optional<CoachAiResponse> reply) {
