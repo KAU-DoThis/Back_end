@@ -119,11 +119,6 @@ public class Transaction extends BaseEntity {
         this.fundAmount = fromFunds > 0 ? fromFunds : null;
     }
 
-    // 개발 서버 시연 거래만 쓴다: 날짜를 오늘 기준으로 다시 옮긴다
-    public void moveOccurredAt(LocalDateTime occurredAt) {
-        this.occurredAt = occurredAt;
-    }
-
     public void releaseBlock() {
         this.block = null;
         this.blockAmount = null;

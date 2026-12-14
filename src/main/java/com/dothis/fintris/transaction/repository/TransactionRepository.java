@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -47,11 +48,19 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             """)
     List<Transaction> findOutgoingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
 
-    // 블록 제안의 월 평균 수입. 취소·소비 제외(내 계좌 간 이체 등)는 빼고 입금 합만 구한다
+    // 개발 서버 시연 거래 날짜 옮기기. 블록에 반영되지 않은 거래의 날짜 열만 고친다 (고친 행 수)
+    @Modifying
+    @Query("update Transaction t set t.occurredAt = :occurredAt where t.id = :id and t.block is null")
+    int moveUnreflectedOccurredAt(@Param("id") Long id, @Param("occurredAt") LocalDateTime occurredAt);
+
+    // 블록 제안의 월 평균 수입. sumTotals의 들어온 돈과 같은 기준이다
+    // 입금은 모두 소비 제외(excluded)라 excluded로 거르지 않고, 본인 계좌 이동(SELF_TRANSFER)·더치페이 받은 돈만 뺀다
     @Query("""
-            select sum(t.amount) from Transaction t
-            where t.user.id = :userId and t.occurredAt >= :from and t.isCanceled = false and t.excluded = false
+            select sum(t.amount) from Transaction t left join t.category c
+              left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
+            where t.user.id = :userId and t.occurredAt >= :from and t.isCanceled = false
               and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.IN
+              and (c.code is null or c.code <> 'SELF_TRANSFER') and d.id is null
             """)
     Long sumIncomingSince(@Param("userId") Long userId, @Param("from") LocalDateTime from);
 
