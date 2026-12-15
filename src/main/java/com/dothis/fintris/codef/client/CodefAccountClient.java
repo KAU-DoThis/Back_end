@@ -21,8 +21,10 @@ public class CodefAccountClient {
     private final CodefApiClient codefApiClient;
 
     // connectedId가 없으면 새로 발급(create)하고, 있으면 그 connectedId에 기관을 추가(add)한다. 비밀번호는 CODEF 공개키로 암호화된 값을 받는다
+    // 출금계좌번호·비밀번호는 우리은행처럼 아이디 로그인에 요구하는 기관만 보낸다 (없으면 null)
     public CodefAccountResult register(String connectedId, String organization, LinkedAccountType type,
-                                       String loginId, String encryptedPassword, String birthDate) {
+                                       String loginId, String encryptedPassword, String birthDate,
+                                       String withdrawAccountNo, String encryptedWithdrawAccountPassword) {
         Map<String, Object> account = new LinkedHashMap<>();
         account.put("countryCode", "KR");
         account.put("businessType", type == LinkedAccountType.BANK ? "BK" : "CD");
@@ -32,6 +34,12 @@ public class CodefAccountClient {
         account.put("id", loginId);
         account.put("password", encryptedPassword);
         account.put("birthDate", birthDate);
+        if (withdrawAccountNo != null) {
+            account.put("withdrawAccountNo", withdrawAccountNo);
+        }
+        if (encryptedWithdrawAccountPassword != null) {
+            account.put("withdrawAccountPassword", encryptedWithdrawAccountPassword);
+        }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("accountList", List.of(account));
@@ -69,6 +77,11 @@ public class CodefAccountClient {
         JsonNode firstError = data == null ? null : data.path("errorList").path(0);
         String code = text(firstError, "code");
         String message = text(firstError, "message");
+        // 어떤 값이 빠졌는지 등 기관이 준 자세한 사유를 덧붙인다
+        String extra = text(firstError, "extraMessage");
+        if (message != null && extra != null) {
+            message = message + " (" + extra + ")";
+        }
         return CodefAccountResult.failure(
                 code != null ? code : response.result().code(),
                 message != null ? message : response.result().message());

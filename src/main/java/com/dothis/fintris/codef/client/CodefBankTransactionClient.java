@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -26,18 +27,34 @@ public class CodefBankTransactionClient {
     private final CodefApiClient codefApiClient;
 
     // 은행이 허용하는 기간보다 과거인 시작일은 CODEF가 허용 범위로 맞춰 조회한다
+    // 우리은행처럼 조회마다 출금계좌를 요구하는 기관은 연동 때 받아 둔 출금계좌번호·암호화된 비밀번호를 함께 보낸다 (없으면 null)
     public BankTransactionsResult fetchTransactions(String connectedId, String organization, String accountNumber,
+                                                    String withdrawAccountNo, String encryptedWithdrawAccountPassword,
                                                     LocalDate startDate, LocalDate endDate) {
-        CodefResponse response = codefApiClient.post(TRANSACTION_LIST_PATH, Map.of(
-                "connectedId", connectedId,
-                "organization", organization,
-                "account", accountNumber.replaceAll("\\D", ""),
-                "startDate", startDate.format(DATE),
-                "endDate", endDate.format(DATE),
-                "orderBy", "1", // 과거순
-                "inquiryType", "0")); // 계좌 상세는 필요 없다
+        String account = accountNumber.replaceAll("\\D", "");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("connectedId", connectedId);
+        body.put("organization", organization);
+        body.put("account", account);
+        body.put("startDate", startDate.format(DATE));
+        body.put("endDate", endDate.format(DATE));
+        body.put("orderBy", "1"); // 과거순
+        body.put("inquiryType", "0"); // 계좌 상세는 필요 없다
+        if (withdrawAccountNo != null) {
+            body.put("withdrawAccountNo", withdrawAccountNo);
+        }
+        if (encryptedWithdrawAccountPassword != null) {
+            body.put("withdrawAccountPassword", encryptedWithdrawAccountPassword);
+        }
+        CodefResponse response = codefApiClient.post(TRANSACTION_LIST_PATH, body);
         if (!response.isSuccess()) {
-            return BankTransactionsResult.failure(response.result().code(), response.result().message());
+            // 어떤 값이 빠졌는지 등 기관이 준 자세한 사유를 덧붙인다
+            String message = response.result().message();
+            String extra = response.result().extraMessage();
+            if (message != null && extra != null && !extra.isBlank()) {
+                message = message + " (" + extra + ")";
+            }
+            return BankTransactionsResult.failure(response.result().code(), message);
         }
 
         List<BankTransaction> transactions = new ArrayList<>();

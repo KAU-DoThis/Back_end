@@ -218,7 +218,8 @@ public class TransactionSyncService {
                 : account.getLastSyncedAt().toLocalDate().minusDays(1);
 
         BankTransactionsResult fetched = codefBankTransactionClient.fetchTransactions(account.getConnectedId(),
-                account.getInstitutionCode(), account.getAccountNumber(), start, end);
+                account.getInstitutionCode(), account.getAccountNumber(), account.getWithdrawAccountNo(),
+                account.getWithdrawAccountPassword(), start, end);
         if (!fetched.isSuccess()) {
             markFailed(account, fetched.failureCode());
             throw new AccountLinkRejectedException(fetched.failureCode(), fetched.failureMessage());

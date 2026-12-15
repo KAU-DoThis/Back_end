@@ -102,13 +102,36 @@ class LinkedAccountServiceTest {
     }
 
     @Test
+    @DisplayName("우리은행은 출금계좌로 등록·조회하고, 동기화에 쓰도록 출금계좌번호·암호화된 비밀번호를 저장한다")
+    void wooriKeepsWithdrawAccount() {
+        givenUserAndExisting(List.of());
+        when(codefAccountClient.register(isNull(), eq("0020"), eq(LinkedAccountType.BANK),
+                eq("codef"), eq("ENC"), eq("980225"), eq("1002123456789"), eq("ENC_PW")))
+                .thenReturn(new CodefAccountResult("cid-1", null, null));
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", "0020", "1002123456789", "ENC_PW")).thenReturn(
+                new BankAccountsResult(List.of(new BankAccount("1002123456789", "우리 입출금", 10_000L)), null, null));
+        givenSavedEcho();
+
+        service.link(USER_ID, new LinkedAccountCreateRequest(List.of(new LinkedAccountCreateRequest.Item(
+                "0020", LinkedAccountType.BANK, LinkLoginType.ID_PASSWORD, "codef", "ENC", "980225",
+                "1002123456789", "ENC_PW"))));
+
+        ArgumentCaptor<List<LinkedAccount>> captor = ArgumentCaptor.captor();
+        verify(linkedAccountRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).singleElement().satisfies(account -> {
+            assertThat(account.getWithdrawAccountNo()).isEqualTo("1002123456789");
+            assertThat(account.getWithdrawAccountPassword()).isEqualTo("ENC_PW");
+        });
+    }
+
+    @Test
     @DisplayName("첫 연동이면 connectedId 없이 등록하고 계좌마다 한 행을 저장한다")
     void firstLinkCreatesConnectedIdAndSavesEachAccount() {
         givenUserAndExisting(List.of());
         when(codefAccountClient.register(isNull(), eq(KOOKMIN), eq(LinkedAccountType.BANK),
-                eq("codef"), eq("ENC"), eq("980225")))
+                eq("codef"), eq("ENC"), eq("980225"), isNull(), isNull()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(
                         new BankAccount("1002440001234", "입출금통장", 1_250_000L),
                         new BankAccount("1002440005678", "생활비통장", null)), null, null));
@@ -138,16 +161,16 @@ class LinkedAccountServiceTest {
     void additionalInstitutionReusesConnectedId() {
         givenUserAndExisting(List.of(existingAccount(KOOKMIN, "cid-1")));
         when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN), eq(LinkedAccountType.BANK),
-                anyString(), anyString(), anyString()))
+                anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", SHINHAN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", SHINHAN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("110123456789", "신한 입출금", 5_000L)), null, null));
         givenSavedEcho();
 
         service.link(USER_ID, request(SHINHAN));
 
         verify(codefAccountClient).register(eq("cid-1"), eq(SHINHAN), eq(LinkedAccountType.BANK),
-                anyString(), anyString(), anyString());
+                anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -178,7 +201,7 @@ class LinkedAccountServiceTest {
     @DisplayName("기관이 인증을 거절하면 기관이 준 사유를 담아 던지고 저장하지 않는다")
     void deliversInstitutionRejectionReason() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult(null, "CF-12801", "비밀번호가 일치하지 않습니다."));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN)))
@@ -194,7 +217,7 @@ class LinkedAccountServiceTest {
     @DisplayName("추가 인증(CF-03002)이 필요하면 미지원 오류로 안내한다")
     void additionalAuthIsUnsupported() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult(null, "CF-03002", "추가 인증이 필요합니다."));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN)))
@@ -207,9 +230,9 @@ class LinkedAccountServiceTest {
     @DisplayName("보유계좌 조회가 거절되면 그 사유를 전달하고 저장하지 않는다")
     void deliversAccountListFailureReason() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN))
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null))
                 .thenReturn(new BankAccountsResult(List.of(), "CF-02100", "조회 계좌로 등록된 계좌가 없습니다."));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN)))
@@ -222,9 +245,9 @@ class LinkedAccountServiceTest {
     @DisplayName("연동할 입출금 계좌가 하나도 없으면 오류로 안내한다")
     void failsWhenNoEligibleAccount() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN))
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null))
                 .thenReturn(new BankAccountsResult(List.of(), null, null));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN)))
@@ -239,7 +262,7 @@ class LinkedAccountServiceTest {
     void linksCardsWithoutBalance() {
         givenUserAndExisting(List.of(existingAccount(KOOKMIN, "cid-1")));
         when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN_CARD), eq(LinkedAccountType.CARD),
-                anyString(), anyString(), anyString()))
+                anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
         when(codefCardClient.fetchCards("cid-1", SHINHAN_CARD, "980225")).thenReturn(
                 new CardsResult(List.of(
@@ -270,7 +293,7 @@ class LinkedAccountServiceTest {
     @DisplayName("연동할 카드가 하나도 없으면 오류로 안내한다")
     void failsWhenNoCard() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
         when(codefCardClient.fetchCards("cid-1", SHINHAN_CARD, "980225"))
                 .thenReturn(new CardsResult(List.of(), null, null));
@@ -286,7 +309,7 @@ class LinkedAccountServiceTest {
     @DisplayName("보유카드 조회가 거절되면 기관 코드와 사유를 전달한다")
     void deliversCardListFailure() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
         when(codefCardClient.fetchCards("cid-1", SHINHAN_CARD, "980225"))
                 .thenReturn(new CardsResult(List.of(), "CF-12801", "조회에 실패했습니다."));
@@ -300,7 +323,7 @@ class LinkedAccountServiceTest {
 
     private void givenRegisteredBank() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
     }
 
@@ -308,7 +331,7 @@ class LinkedAccountServiceTest {
     @DisplayName("보유계좌 조회가 실패하면 방금 만든 CODEF 등록을 지우고 원래 사유를 전달한다")
     void rollsBackRegistrationWhenFetchFails() {
         givenRegisteredBank();
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN))
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null))
                 .thenReturn(new BankAccountsResult(List.of(), "CF-02100", "조회 계좌로 등록된 계좌가 없습니다."));
         when(codefAccountClient.unregister("cid-1", KOOKMIN, LinkedAccountType.BANK))
                 .thenReturn(new CodefAccountResult(null, null, null));
@@ -323,7 +346,7 @@ class LinkedAccountServiceTest {
     @DisplayName("연동할 계좌가 없으면 CODEF 등록을 지운다")
     void rollsBackRegistrationWhenNoEligibleAccount() {
         givenRegisteredBank();
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN))
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null))
                 .thenReturn(new BankAccountsResult(List.of(), null, null));
         when(codefAccountClient.unregister("cid-1", KOOKMIN, LinkedAccountType.BANK))
                 .thenReturn(new CodefAccountResult(null, null, null));
@@ -337,7 +360,7 @@ class LinkedAccountServiceTest {
     void rollsBackRegistrationWhenFetchThrows() {
         givenRegisteredBank();
         RuntimeException timeout = new IllegalStateException("timeout");
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenThrow(timeout);
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenThrow(timeout);
         when(codefAccountClient.unregister("cid-1", KOOKMIN, LinkedAccountType.BANK))
                 .thenReturn(new CodefAccountResult(null, null, null));
 
@@ -349,7 +372,7 @@ class LinkedAccountServiceTest {
     @DisplayName("등록을 지우는 데 실패해도 원래 오류를 유지한다")
     void keepsOriginalErrorWhenRollbackFails() {
         givenRegisteredBank();
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN))
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null))
                 .thenReturn(new BankAccountsResult(List.of(), "CF-02100", "조회 계좌로 등록된 계좌가 없습니다."));
         when(codefAccountClient.unregister("cid-1", KOOKMIN, LinkedAccountType.BANK))
                 .thenThrow(new IllegalStateException("codef down"));
@@ -362,7 +385,7 @@ class LinkedAccountServiceTest {
     @DisplayName("저장이 실패하면 CODEF 등록을 지우고 그 예외를 그대로 던진다")
     void rollsBackRegistrationWhenSaveFails() {
         givenRegisteredBank();
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("1002440001234", "입출금통장", 1_000L)), null, null));
         RuntimeException dbDown = new IllegalStateException("db down");
         when(linkedAccountRepository.saveAll(any())).thenThrow(dbDown);
@@ -377,13 +400,13 @@ class LinkedAccountServiceTest {
     @DisplayName("여러 기관을 보내면 첫 기관이 발급한 connectedId에 다음 기관을 추가한다")
     void linksSeveralInstitutionsWithOneConnectedId() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("1002440001234", "입출금통장", 1_000L)), null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", SHINHAN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", SHINHAN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("110123456789", "쏠통장", 2_000L)), null, null));
         givenSavedEcho();
 
@@ -398,11 +421,11 @@ class LinkedAccountServiceTest {
     @DisplayName("일부 기관만 실패하면 성공한 기관은 저장하고 실패는 failed에 담는다")
     void partialFailureGoesToFailedList() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(eq("cid-1"), eq(SHINHAN), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult(null, "CF-12801", "비밀번호가 일치하지 않습니다."));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("1002440001234", "입출금통장", 1_000L)), null, null));
         givenSavedEcho();
 
@@ -420,7 +443,7 @@ class LinkedAccountServiceTest {
     @DisplayName("한 곳도 연동하지 못하면 첫 실패 사유로 오류를 던진다")
     void throwsFirstFailureWhenNothingLinked() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult(null, "CF-12801", "비밀번호가 일치하지 않습니다."));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN, SHINHAN)))
@@ -432,9 +455,9 @@ class LinkedAccountServiceTest {
     @DisplayName("같은 기관을 한 요청에 두 번 보내면 두 번째는 실패로 담는다")
     void duplicateInstitutionInRequestFails() {
         givenUserAndExisting(List.of());
-        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString()))
+        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN)).thenReturn(
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", KOOKMIN, null, null)).thenReturn(
                 new BankAccountsResult(List.of(new BankAccount("1002440001234", "입출금통장", 1_000L)), null, null));
         givenSavedEcho();
 

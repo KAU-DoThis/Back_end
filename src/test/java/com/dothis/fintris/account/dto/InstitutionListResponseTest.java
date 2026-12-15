@@ -34,9 +34,9 @@ class InstitutionListResponseTest {
     }
 
     @Test
-    @DisplayName("우리은행은 추가 인증이 필요해 목록에 없다")
-    void excludesWooriBank() {
+    @DisplayName("우리은행도 출금계좌로 연동할 수 있어 목록에 있다")
+    void includesWooriBank() {
         assertThat(InstitutionListResponse.of(LinkedAccountType.BANK).institutions())
-                .extracting(InstitutionItem::institutionCode).doesNotContain("0020").contains("0004");
+                .extracting(InstitutionItem::institutionCode).contains("0020", "0004");
     }
 }

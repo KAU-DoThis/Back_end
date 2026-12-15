@@ -90,7 +90,7 @@ class TransactionSyncServiceTest {
     }
 
     private void givenFetched(BankTransaction... transactions) {
-        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(transactions), null, null, null));
     }
 
@@ -108,7 +108,7 @@ class TransactionSyncServiceTest {
 
         int count = service.syncAccount(bankAccount(null));
 
-        verify(codefBankTransactionClient).fetchTransactions("cid-1", KOOKMIN, ACCOUNT_NUMBER,
+        verify(codefBankTransactionClient).fetchTransactions("cid-1", KOOKMIN, ACCOUNT_NUMBER, null, null,
                 today.minusMonths(3), today);
         assertThat(count).isEqualTo(1);
         Transaction saved = savedTransactions().get(0);
@@ -129,7 +129,7 @@ class TransactionSyncServiceTest {
 
         service.syncAccount(bankAccount(LocalDateTime.of(2026, 10, 20, 6, 0)));
 
-        verify(codefBankTransactionClient).fetchTransactions("cid-1", KOOKMIN, ACCOUNT_NUMBER,
+        verify(codefBankTransactionClient).fetchTransactions("cid-1", KOOKMIN, ACCOUNT_NUMBER, null, null,
                 LocalDate.of(2026, 10, 19), today);
     }
 
@@ -226,7 +226,7 @@ class TransactionSyncServiceTest {
     void updatesBalanceFromCurrentBalanceWithoutTransactions() {
         LinkedAccount account = bankAccount(null);
         ReflectionTestUtils.setField(account, "balance", 50_000L);
-        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(), 0L, null, null));
 
         service.syncAccount(account);
@@ -239,7 +239,7 @@ class TransactionSyncServiceTest {
     @DisplayName("현재 잔액과 마지막 거래 잔액이 다르면 현재 잔액을 쓴다")
     void prefersCurrentBalanceOverLastTransactionBalance() {
         LinkedAccount account = bankAccount(null);
-        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(
                         List.of(out(T1, 4_500, 120_000L, "스타벅스")), 99_000L, null, null));
 
@@ -252,7 +252,7 @@ class TransactionSyncServiceTest {
     @DisplayName("CODEF가 조회를 거절하면 사유를 전달하고 아무것도 저장하지 않는다")
     void deliversFailureWithoutSaving() {
         LinkedAccount account = bankAccount(null);
-        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(), null, "CF-12801", "조회에 실패했습니다."));
 
         assertThatThrownBy(() -> service.syncAccount(account))
@@ -263,7 +263,7 @@ class TransactionSyncServiceTest {
     }
 
     private void givenFailure(String code) {
-        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(), null, code, "실패"));
     }
 
@@ -335,9 +335,9 @@ class TransactionSyncServiceTest {
                 .type(LinkedAccountType.CARD).connectedId("cid-1").build();
         when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(1L))
                 .thenReturn(List.of(failing, working, card));
-        when(codefBankTransactionClient.fetchTransactions(eq("cid-1"), eq(KOOKMIN), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(eq("cid-1"), eq(KOOKMIN), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(), null, "CF-12801", "조회에 실패했습니다."));
-        when(codefBankTransactionClient.fetchTransactions(eq("cid-1"), eq("0088"), any(), any(), any()))
+        when(codefBankTransactionClient.fetchTransactions(eq("cid-1"), eq("0088"), any(), any(), any(), any(), any()))
                 .thenReturn(new BankTransactionsResult(List.of(), null, null, null));
         when(codefCardApprovalClient.fetchApprovals(eq("cid-1"), eq("0306"), any(), any()))
                 .thenReturn(new CardApprovalsResult(List.of(), null, null));
