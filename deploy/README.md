@@ -148,6 +148,11 @@ CODEF_CONNECTED_ID_KEY=
 FSS_API_KEY=
 # Expo 푸시 보안(Enhanced Security)을 켰을 때만 넣는다
 EXPO_ACCESS_TOKEN=
+# 가입 인증 메일을 보내는 팀 Gmail과 앱 비밀번호(Google 계정 → 보안 → 2단계 인증 → 앱 비밀번호, 16자리)
+MAIL_USERNAME=
+MAIL_PASSWORD=
+# 메일 속 인증 링크 주소 (예: https://api.도메인/api/v1/auth/verify-email)
+MAIL_VERIFY_URL=
 # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
 DEV_TOOLS_ENABLED=true
 
