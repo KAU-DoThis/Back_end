@@ -118,12 +118,13 @@ class SavingSuggestionServiceTest {
     }
 
     @Test
-    @DisplayName("관심 없음으로 둔 후보는 값만 고치고 보여주지 않는다")
-    void dismissedHidden() {
+    @DisplayName("관심 없음으로 둔 후보도 값을 고쳐 DISMISSED로 내려 준다")
+    void dismissedListed() {
         SavingSuggestion dismissed = saved(SuggestionStatus.DISMISSED);
         when(savingSuggestionRepository.findAllByUser_IdAndBaseMonth(USER_ID, MONTH)).thenReturn(List.of(dismissed));
 
-        assertThat(service.getSuggestions(USER_ID).suggestions()).isEmpty();
+        assertThat(service.getSuggestions(USER_ID).suggestions())
+                .extracting(SavingSuggestionListResponse.Item::status).containsExactly(SuggestionStatus.DISMISSED);
         assertThat(dismissed.getExpectedSaving()).isEqualTo(20_000);
         verify(savingSuggestionRepository, never()).save(any());
     }

@@ -29,6 +29,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -55,7 +56,7 @@ public class SavingSuggestionService {
     private final UserRepository userRepository;
 
     // 조회 때마다 다시 계산하고, 같은 달·카테고리 후보는 같은 행을 고쳐 ID를 유지한다
-    // 관심 없음·목표 설정한 후보와 진행 중인 절약 목표가 있는 카테고리는 보여주지 않는다
+    // 목표 설정한 후보와 진행 중인 절약 목표가 있는 카테고리는 보여주지 않는다. 관심 없음 후보는 status로 구분해 뒤에 둔다
     @Transactional
     public SavingSuggestionListResponse getSuggestions(Long userId) {
         LocalDate today = LocalDate.now(KST);
@@ -104,10 +105,13 @@ public class SavingSuggestionService {
                 suggestion.refresh(candidate.reason(), candidate.action(), candidate.baseAmount(),
                         candidate.expectedSaving());
             }
-            if (suggestion.getStatus() == SuggestionStatus.PENDING) {
+            // 관심 없음(DISMISSED)도 앱이 따로 보여 주고 되돌릴 수 있게 내려 준다. 목표로 만든 후보(GOAL_SET)는 뺀다
+            if (suggestion.getStatus() != SuggestionStatus.GOAL_SET) {
                 items.add(Item.of(suggestion, candidate));
             }
         }
+        // 대기(PENDING)를 먼저, 관심 없음은 뒤에 둔다 (각각은 후보 순서 그대로)
+        items.sort(Comparator.comparing(item -> item.status() != SuggestionStatus.PENDING));
         return new SavingSuggestionListResponse(items, result.excluded().stream().map(ExcludedItem::from).toList());
     }
 

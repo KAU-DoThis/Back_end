@@ -20,6 +20,7 @@ import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationType;
 import com.dothis.fintris.notification.repository.NotificationRepository;
 import com.dothis.fintris.saving.dto.SavingSuggestionListResponse;
+import com.dothis.fintris.saving.entity.SuggestionStatus;
 import com.dothis.fintris.saving.service.SavingSuggestionService;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
@@ -138,7 +139,9 @@ public class NotificationDetailService {
         if (topIncreases.isEmpty()) {
             return null;
         }
+        // 관심 없음으로 둔 후보는 다시 권하지 않는다
         Map<Long, Long> suggestionByCategory = savingSuggestionService.getSuggestions(userId).suggestions().stream()
+                .filter(item -> item.status() == SuggestionStatus.PENDING)
                 .collect(Collectors.toMap(item -> item.category().categoryId(), SavingSuggestionListResponse.Item::suggestionId));
         return topIncreases.stream()
                 .map(increase -> suggestionByCategory.get(increase.categoryId()))
