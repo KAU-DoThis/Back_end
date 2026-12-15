@@ -9,6 +9,7 @@ import com.dothis.fintris.block.dto.BlockListResponse;
 import com.dothis.fintris.block.dto.BlockOrderRequest;
 import com.dothis.fintris.block.dto.BlockProposalConfirmRequest;
 import com.dothis.fintris.block.dto.BlockProposalConfirmResponse;
+import com.dothis.fintris.block.dto.BlockResetResponse;
 import com.dothis.fintris.block.dto.BlockProposalPreviewRequest;
 import com.dothis.fintris.block.dto.BlockProposalPreviewResponse;
 import com.dothis.fintris.block.dto.BlockProposalResponse;
@@ -17,6 +18,7 @@ import com.dothis.fintris.block.dto.BlockUpdateRequest;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.service.BlockDetailService;
 import com.dothis.fintris.block.service.BlockProposalService;
+import com.dothis.fintris.block.service.BlockResetService;
 import com.dothis.fintris.block.service.BlockService;
 import com.dothis.fintris.global.api.ApiResponse;
 import com.dothis.fintris.global.api.code.GeneralSuccessCode;
@@ -46,6 +48,7 @@ public class BlockController {
     private final BlockService blockService;
     private final BlockProposalService blockProposalService;
     private final BlockDetailService blockDetailService;
+    private final BlockResetService blockResetService;
 
     @Operation(summary = "블록 목록 조회", description = "display_order 순, 삭제된 블록 제외")
     @GetMapping
@@ -106,6 +109,16 @@ public class BlockController {
             @AuthenticationPrincipal Long userId,
             @RequestBody @Valid BlockProposalConfirmRequest request) {
         return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, blockProposalService.confirm(userId, request));
+    }
+
+    @Operation(summary = "블록 구성 초기화 (마이페이지)",
+            description = "블록을 처음부터 다시 짜도록 블록 구성(온보딩 04) 전으로 되돌린다. 블록·이동 기록·나눌 돈·더치페이 묶음·"
+                    + "블록·나눌 돈 알림·블록 확정 여부를 지운다. 연동 계좌(잔액)·거래·동의·튜토리얼·절약 목표는 그대로 둔다. "
+                    + "블록에 있던 돈은 옮기지 않는다: 다시 확정할 때 실제 잔액 전체를 새 블록과 '남은 돈'으로 나눈다. "
+                    + "앱은 성공하면 온보딩 블록 구성(GET /blocks/proposals)으로 보낸다")
+    @PostMapping("/reset")
+    public ApiResponse<BlockResetResponse> reset(@AuthenticationPrincipal Long userId) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, blockResetService.reset(userId));
     }
 
     // /order가 /{blockId}보다 먼저 매칭된다 (고정 경로 우선)
