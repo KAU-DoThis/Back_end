@@ -17,6 +17,7 @@ import com.dothis.fintris.saving.repository.SavingGoalRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.waitingfund.code.WaitingFundErrorCode;
+import com.dothis.fintris.waitingfund.client.AllocationAiRequest;
 import com.dothis.fintris.waitingfund.dto.AllocationDraftResponse;
 import com.dothis.fintris.waitingfund.entity.WaitingFund;
 import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
@@ -122,6 +123,32 @@ class AllocationDraftServiceTest {
                         tuple(3L, "저축", "목표 5,000,000원 · 20%", true, 37_000L, 30L),
                         tuple(1L, "생활비에 그냥 두기", "남는 만큼 생활비로", true, 0L, 10L),
                         tuple(2L, "통신비", "이번 달 납부액을 채웠어요", false, 0L, 20L));
+    }
+
+    @Test
+    void AI_제안_자료는_블록_상태와_부족액과_넣을_수_있는지를_싣고_추천값을_대체값으로_둔다() {
+        fund(WaitingFundSource.EXTRA_INCOME, 87_000);
+        givenBlocks(
+                block(1, BlockType.SPENDING, "생활비", 500_000, null, true, 1, BlockStatus.SAFE, 0),
+                block(2, BlockType.FIXED, "통신비", 60_000, null, false, 2, BlockStatus.SAFE, 0),
+                block(4, BlockType.GOAL, "여행", 300_000, 1_000_000L, false, 4, BlockStatus.CAUTION, 50_000));
+
+        AllocationDraftService.ProposalInput input = service.proposalInput(USER_ID, FUND_ID, "req-1");
+
+        assertThat(input.fundAmount()).isEqualTo(87_000);
+        assertThat(input.request().userId()).isEqualTo(USER_ID);
+        assertThat(input.request().requestId()).isEqualTo("req-1");
+        assertThat(input.request().waitingFund()).isEqualTo(new AllocationAiRequest.Fund(FUND_ID, 87_000, "절약분"));
+        assertThat(input.request().blocks())
+                .extracting(AllocationAiRequest.AiBlock::blockId, AllocationAiRequest.AiBlock::type,
+                        AllocationAiRequest.AiBlock::status, AllocationAiRequest.AiBlock::isDefault,
+                        AllocationAiRequest.AiBlock::shortfallAmount, AllocationAiRequest.AiBlock::allocationAllowed)
+                .containsExactly(
+                        tuple(4L, "GOAL", "CAUTION", false, 50_000L, true),
+                        tuple(1L, "SPENDING", "SAFE", true, null, true),
+                        tuple(2L, "FIXED", "SAFE", false, null, false));
+        assertThat(input.receivableBlockIds()).containsExactlyInAnyOrder(1L, 4L);
+        assertThat(input.fallback()).containsExactly(Map.entry(4L, 50_000L));
     }
 
     @Test
