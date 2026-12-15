@@ -15,7 +15,11 @@ import java.util.Collection;
 import java.util.List;
 
 // 목록 조회의 linkedAccountId·blockId·status는 null이면 조건을 걸지 않는다
+// extraIds: 블록 필터에 같이 넣을 거래 id. 블록 확정 전 거래는 블록에 반영되지 않아 t.block이 비어 있어서
+// 거래 목록에서만 표시용 블록으로 골라 넘긴다 (QA 22행). 빈 IN을 피하려고 없으면 NO_IDS를 넘긴다
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+
+    List<Long> NO_IDS = List.of(-1L);
 
     @Query("select t.externalKey from Transaction t where t.user.id = :userId and t.externalKey in :keys")
     List<String> findExistingExternalKeys(@Param("userId") Long userId, @Param("keys") Collection<String> keys);
@@ -140,13 +144,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             select t from Transaction t
             where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
-              and (:blockId is null or t.block.id = :blockId)
+              and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
               and (:status is null or t.status = :status)
             order by t.occurredAt desc, t.id desc
             """)
     Slice<Transaction> findPage(@Param("userId") Long userId,
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                 @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
+                                @Param("extraIds") Collection<Long> extraIds,
                                 @Param("status") TransactionStatus status, Pageable pageable);
 
     // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함)를 최신순으로, 개수를 정해 가져온다
@@ -178,11 +183,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
             where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
-              and (:blockId is null or t.block.id = :blockId)
+              and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
             """)
     TransactionTotals sumTotals(@Param("userId") Long userId,
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId);
+                                @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
+                                @Param("extraIds") Collection<Long> extraIds);
+
+    default TransactionTotals sumTotals(Long userId, LocalDateTime from, LocalDateTime to,
+                                        Long linkedAccountId, Long blockId) {
+        return sumTotals(userId, from, to, linkedAccountId, blockId, NO_IDS);
+    }
 
     // 소진 속도 경고 상세: 이 블록에 반영된 거래의 카테고리별 합
     @Query("""
@@ -242,12 +253,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               and t.direction = com.dothis.fintris.transaction.entity.TransactionDirection.OUT
               and t.isCanceled = false and t.excluded = false
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
-              and (:blockId is null or t.block.id = :blockId)
+              and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
               and (:status is null or t.status = :status)
             group by cast(t.occurredAt as LocalDate)
             """)
     List<DayTotal> sumByDay(@Param("userId") Long userId,
                             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                             @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
+                            @Param("extraIds") Collection<Long> extraIds,
                             @Param("status") TransactionStatus status);
+
+    default List<DayTotal> sumByDay(Long userId, LocalDateTime from, LocalDateTime to,
+                                    Long linkedAccountId, Long blockId, TransactionStatus status) {
+        return sumByDay(userId, from, to, linkedAccountId, blockId, NO_IDS, status);
+    }
 }

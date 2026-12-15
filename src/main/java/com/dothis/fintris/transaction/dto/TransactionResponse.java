@@ -47,6 +47,11 @@ public record TransactionResponse(
 
     // dutchPayLink: 이 거래가 묶인 더치페이. 없으면 null
     public static TransactionResponse from(Transaction transaction, DutchPayTransaction dutchPayLink) {
+        return from(transaction, dutchPayLink, transaction.getBlock());
+    }
+
+    // block: 보여 줄 블록. 블록 확정 전 거래는 잔액에 반영되지 않았어도 거래 목록에서 블록 이름을 붙인다 (QA 22행)
+    public static TransactionResponse from(Transaction transaction, DutchPayTransaction dutchPayLink, Block block) {
         return new TransactionResponse(
                 transaction.getId(),
                 AccountItem.from(transaction.getLinkedAccount()),
@@ -61,7 +66,7 @@ public record TransactionResponse(
                 transaction.getClassifiedBy(),
                 transaction.getContextTag(),
                 null,
-                BlockItem.from(transaction.getBlock()),
+                BlockItem.from(block),
                 transaction.isExcluded(),
                 transaction.isCanceled(),
                 transaction.getSource() == TransactionSource.MANUAL ? "빠른 입력" : null,
