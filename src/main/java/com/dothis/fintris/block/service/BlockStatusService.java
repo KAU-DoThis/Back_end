@@ -58,7 +58,8 @@ public class BlockStatusService {
                 long spent = start == null || block.getId() == null ? 0
                         : transactionRepository.sumBlockSpent(block.getId(), start.atStartOfDay(),
                         until.plusDays(1).atStartOfDay()).spent();
-                yield BlockStatusJudge.spending(block.getBalance(), rule != null ? rule.monthlyAmount() : null,
+                yield BlockStatusJudge.spending(block.getBalance(),
+                        allocatedWithTopUp(rule != null ? rule.monthlyAmount() : null, block.getBalance(), spent),
                         start, block.getDueDate(), today, spent);
             }
             case FIXED -> {
@@ -78,6 +79,16 @@ public class BlockStatusService {
                         block.getDueDate(), today, secured);
             }
         };
+    }
+
+    // 사용형 소진율의 분모(배분액). 기간 중에 나눌 돈·다른 블록에서 채운 돈도 이번 기간에 쓸 돈이라 넣는다 (QA, 팀 협의)
+    // 지금 잔액 + 이번 기간 쓴 돈이 월 금액보다 크면 그만큼 채운 것으로 보고, 아니면 월 금액 그대로 쓴다
+    // 월간 리포트 점수는 월 금액 기준 하루하루 판정이라 이 값을 쓰지 않는다
+    static Long allocatedWithTopUp(Long monthlyAmount, long balance, long spent) {
+        if (monthlyAmount == null || monthlyAmount <= 0) {
+            return monthlyAmount;
+        }
+        return Math.max(monthlyAmount, balance + spent);
     }
 
     // 목표형 실제 월 확보 금액: 정해 둔 값이 우선, 없으면 기한까지 남은 달로 나눈 권장값
