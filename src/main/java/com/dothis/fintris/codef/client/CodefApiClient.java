@@ -29,8 +29,8 @@ public class CodefApiClient {
     private static final String SUCCESS_CODE = "CF-00000";
     private static final String TOKEN_EXPIRED_CODE = "CF-99997";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
-    // 기능명세서: CODEF 응답이 30초를 넘으면 백그라운드 재시도 대상으로 본다
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
+    // 카드 승인내역 3개월 조회가 50초 넘게 걸려(우리카드 실측 약 52초) 넉넉히 기다린다
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(120);
 
     private final CodefProperties codefProperties;
     private final CodefTokenProvider tokenProvider;
