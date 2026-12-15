@@ -15,6 +15,19 @@ spring:
       hibernate:
         jdbc:
           time_zone: Asia/Seoul
+  # 가입 인증 메일. 보내는 계정은 팀 Gmail, 비밀번호는 Google 앱 비밀번호
+  # MAIL_USERNAME이 비어 있으면 메일 대신 인증 링크를 로그에 남긴다 (로컬 개발용)
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 server:
   # Caddy(HTTPS) 뒤에서 X-Forwarded-Proto·Host를 읽어 https 주소를 만든다 (Swagger 서버 주소 등)
@@ -25,6 +38,10 @@ jwt:
   secret: ${JWT_SECRET}
   access-exp-ms: ${JWT_ACCESS_EXP_MS:3600000} # 1시간
   refresh-exp-ms: ${JWT_REFRESH_EXP_MS:1209600000} # 14일
+
+# 인증 메일에 넣는 링크. 휴대폰에서 열리도록 서버의 공개 주소로 넣는다
+email-verification:
+  verify-url: ${MAIL_VERIFY_URL:http://localhost:8080/api/v1/auth/verify-email}
 
 kakao:
   user-info-uri: https://kapi.kakao.com/v2/user/me

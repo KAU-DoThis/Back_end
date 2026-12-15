@@ -3,6 +3,7 @@ package com.dothis.fintris.auth.service;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
+import com.dothis.fintris.auth.dto.EmailResponse;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
 import com.dothis.fintris.auth.dto.PasswordChangeRequest;
@@ -11,6 +12,7 @@ import com.dothis.fintris.auth.dto.TokenResponse;
 import com.dothis.fintris.auth.dto.WithdrawRequest;
 import com.dothis.fintris.auth.entity.RefreshToken;
 import com.dothis.fintris.auth.entity.SocialAccount;
+import com.dothis.fintris.auth.mail.VerificationMailRequested;
 import com.dothis.fintris.auth.repository.RefreshTokenRepository;
 import com.dothis.fintris.auth.repository.SocialAccountRepository;
 import com.dothis.fintris.global.exception.GeneralException;
@@ -23,6 +25,7 @@ import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,9 +55,11 @@ public class AuthService {
     private final ObjectProvider<AuthService> self; // 프록시를 거쳐 트랜잭션을 적용하기 위해 사용
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final ApplicationEventPublisher eventPublisher;
 
+    // 토큰은 주지 않고 인증 메일만 보낸다. 인증한 뒤 로그인해야 토큰을 받는다
     @Transactional
-    public TokenResponse signup(SignupRequest request) {
+    public EmailResponse signup(SignupRequest request) {
         String email = normalize(request.email());
         if (userRepository.findByEmail(email).isPresent()) {
             throw GeneralException.of(AuthErrorCode.AUTH_EMAIL_DUPLICATED);
@@ -64,8 +69,22 @@ public class AuthService {
                 .password(passwordEncoder.encode(request.password()))
                 .authProvider(AuthProvider.EMAIL)
                 .build());
-        user.recordLoginSuccess(LocalDateTime.now());
-        return issueTokens(user);
+        requestVerificationMail(user);
+        return new EmailResponse(email);
+    }
+
+    // 링크가 만료됐으면 로그인을 시도해 메일을 다시 받는다. 이미 인증된 계정이어도 성공으로 처리한다
+    @Transactional
+    public EmailResponse verifyEmail(String token) {
+        Claims claims = jwtTokenProvider.parseOrNull(token);
+        if (claims == null || !jwtTokenProvider.isType(claims, JwtTokenProvider.TOKEN_TYPE_EMAIL_VERIFY)) {
+            throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_TOKEN_EXPIRED);
+        }
+        User user = userRepository.findById(jwtTokenProvider.getUserId(claims))
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> GeneralException.of(AuthErrorCode.AUTH_VERIFY_TOKEN_EXPIRED));
+        user.verifyEmail();
+        return new EmailResponse(user.getEmail());
     }
 
     // 실패 횟수 기록이 예외로 롤백되지 않도록 GeneralException은 롤백에서 제외한다
@@ -84,8 +103,20 @@ public class AuthService {
             user.recordLoginFailure(now, MAX_LOGIN_FAILURES, LOCK_MINUTES);
             throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
         }
+        // 비밀번호가 맞을 때만 알려 준다. 인증 메일을 못 받았거나 링크가 만료된 경우를 위해 다시 보낸다
+        if (!user.isEmailVerified()) {
+            user.clearLoginFailures();
+            requestVerificationMail(user);
+            throw GeneralException.of(AuthErrorCode.AUTH_EMAIL_NOT_VERIFIED);
+        }
         user.recordLoginSuccess(now);
         return issueTokens(user);
+    }
+
+    // 메일은 트랜잭션이 커밋된 뒤 VerificationMailSender가 보낸다
+    private void requestVerificationMail(User user) {
+        eventPublisher.publishEvent(new VerificationMailRequested(
+                user.getEmail(), jwtTokenProvider.createEmailVerifyToken(user.getId())));
     }
 
     // 카카오 API 호출 동안 DB 트랜잭션을 잡고 있지 않도록 트랜잭션 밖에서 조회한 뒤 저장만 트랜잭션으로 처리한다
@@ -121,6 +152,7 @@ public class AuthService {
         User user = userRepository.save(User.builder()
                 .email(email)
                 .authProvider(AuthProvider.KAKAO)
+                .emailVerified(true) // 카카오가 확인한 이메일이다
                 .build());
         socialAccountRepository.save(SocialAccount.builder()
                 .user(user)

@@ -18,6 +18,8 @@ public class JwtTokenProvider {
     private static final String CLAIM_TOKEN_TYPE = "typ";
     public static final String TOKEN_TYPE_ACCESS = "ACCESS";
     public static final String TOKEN_TYPE_REFRESH = "REFRESH";
+    public static final String TOKEN_TYPE_EMAIL_VERIFY = "EMAIL_VERIFY";
+    private static final long EMAIL_VERIFY_EXP_MS = 24 * 60 * 60 * 1000L; // 24시간
 
     private static final int MIN_SECRET_BYTES = 32;
 
@@ -50,6 +52,11 @@ public class JwtTokenProvider {
 
     public String createRefreshToken(Long userId) {
         return buildToken(userId, TOKEN_TYPE_REFRESH, refreshExpMs);
+    }
+
+    // 가입 인증 메일 링크용. 인증 필터는 ACCESS만 받으므로 API 호출에는 쓸 수 없다
+    public String createEmailVerifyToken(Long userId) {
+        return buildToken(userId, TOKEN_TYPE_EMAIL_VERIFY, EMAIL_VERIFY_EXP_MS);
     }
 
     private String buildToken(Long userId, String type, long ttlMs) {
