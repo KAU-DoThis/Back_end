@@ -148,6 +148,13 @@ CODEF_CONNECTED_ID_KEY=
 FSS_API_KEY=
 # Expo 푸시 보안(Enhanced Security)을 켰을 때만 넣는다
 EXPO_ACCESS_TOKEN=
+# 가입 인증 메일 SMTP
+# Gmail: HOST는 비우고 USERNAME=Gmail 주소, PASSWORD=앱 비밀번호(16자리)
+# Brevo: HOST=smtp-relay.brevo.com, USERNAME=SMTP 로그인(...@smtp-brevo.com), PASSWORD=SMTP 키, FROM=Brevo에 등록한 발신 주소
+MAIL_HOST=
+MAIL_FROM=
+MAIL_USERNAME=
+MAIL_PASSWORD=
 # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
 DEV_TOOLS_ENABLED=true
 

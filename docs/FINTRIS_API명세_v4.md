@@ -163,7 +163,7 @@ v3와 같다. 토큰 객체의 `onboardingDone` → `onboardingStep`만 바뀜.
 | API명 | 화면 | Method | Endpoint |
 | --- | --- | --- | --- |
 | 회원가입 | 00-1 회원가입 | POST | `/auth/signup` |
-| 이메일 인증 | 00-1 회원가입 | GET | `/auth/verify-email?token=` |
+| 이메일 인증 | 00-1 회원가입 | POST | `/auth/verify-email` |
 | 이메일 로그인 | 00 로그인 | POST | `/auth/login` |
 | 로그아웃 | 15 마이 | POST | `/auth/logout` |
 | 액세스 토큰 재발급 | (자동) | POST | `/auth/refresh` |
@@ -175,12 +175,14 @@ v3와 같다. 토큰 객체의 `onboardingDone` → `onboardingStep`만 바뀜.
 
 ### 회원가입 `POST /auth/signup`
 **Request body** `{ "email": "user@email.com", "password": "TestPassword123!" }`
-**Response body** `201` — `result: { "email": "user@email.com" }` (인증 메일 발송)
+**Response body** `201` — `result: { "email": "user@email.com" }` (6자리 인증번호 메일 발송, 토큰은 인증 후 로그인에서 받는다)
 에러: `AUTH_EMAIL_DUPLICATED`, `AUTH_INVALID_PASSWORD_FORMAT`
 비고: 시안 00-1은 비밀번호 입력 중 "사용할 수 있는 비밀번호에요"를 표시한다. 형식 검사는 FE에서 먼저 하고 서버도 같은 규칙으로 검증한다.
 
-### 이메일 인증 `GET /auth/verify-email?token={token}`
-**Response body** `200` — `result: { "email": "user@email.com" }` / 에러: `AUTH_VERIFY_TOKEN_EXPIRED`
+### 이메일 인증 `POST /auth/verify-email`
+**Request body** `{ "email": "user@email.com", "code": "123456" }`
+**Response body** `200` — `result: { "email": "user@email.com" }` / 에러: `AUTH_VERIFY_CODE_INVALID`(틀림), `AUTH_VERIFY_CODE_EXPIRED`(10분 지남 또는 5번 틀림)
+비고: 새 번호는 로그인에서 받는다. 인증 전 계정이 비밀번호를 맞게 넣으면 `AUTH_EMAIL_NOT_VERIFIED`와 함께 새 번호를 보낸다(전에 보낸 번호는 무효).
 
 ### 이메일 로그인 `POST /auth/login`
 **Request body** `{ "email": "user@email.com", "password": "TestPassword123!" }`

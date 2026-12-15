@@ -1,5 +1,7 @@
 package com.dothis.fintris.auth.controller;
 
+import com.dothis.fintris.auth.dto.EmailResponse;
+import com.dothis.fintris.auth.dto.EmailVerifyRequest;
 import com.dothis.fintris.auth.dto.KakaoLoginRequest;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
@@ -35,13 +37,21 @@ public class AuthController {
 
     private final AuthService authService;
 
-    @Operation(summary = "이메일 가입", description = "가입과 동시에 토큰을 발급한다")
+    @Operation(summary = "이메일 가입", description = "가입한 이메일로 6자리 인증번호를 보낸다. 토큰은 인증 후 로그인에서 받는다")
     @PostMapping("/signup")
-    public ApiResponse<TokenResponse> signup(@Valid @RequestBody SignupRequest request) {
+    public ApiResponse<EmailResponse> signup(@Valid @RequestBody SignupRequest request) {
         return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, authService.signup(request));
     }
 
-    @Operation(summary = "이메일 로그인", description = "5회 연속 실패하면 10분간 로그인할 수 없다")
+    @Operation(summary = "이메일 인증",
+            description = "메일로 받은 6자리 인증번호(10분)를 확인한다. 틀리면 AUTH_VERIFY_CODE_INVALID, "
+                    + "만료됐거나 5번 틀리면 AUTH_VERIFY_CODE_EXPIRED이고 로그인하면 새 번호를 보낸다")
+    @PostMapping("/verify-email")
+    public ApiResponse<EmailResponse> verifyEmail(@Valid @RequestBody EmailVerifyRequest request) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, authService.verifyEmail(request));
+    }
+
+    @Operation(summary = "이메일 로그인", description = "5회 연속 실패하면 10분간 로그인할 수 없다. 인증 전 계정은 AUTH_EMAIL_NOT_VERIFIED이고 새 인증번호를 보낸다")
     @PostMapping("/login")
     public ApiResponse<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.onSuccess(GeneralSuccessCode.OK, authService.login(request));
