@@ -178,8 +178,12 @@ public class MonthlyReportService {
     private void collect(Long userId, Period period, int slot, Map<Long, long[]> amounts, Map<Long, String> names) {
         for (CategorySpent row : transactionRepository.sumSpentByCategory(userId, period.from().atStartOfDay(),
                 period.to().plusDays(1).atStartOfDay())) {
-            // 분류 전 거래는 categoryId가 null이라 "분류 전" 하나로 묶는다
-            names.putIfAbsent(row.categoryId(), row.name() != null ? row.name() : "분류 전");
+            // 미분류 거래(categoryId null)는 무엇이 늘었는지 말할 수 없어 뺀다 (소비 분석의 가장 많이 늘어난 카테고리와 같은 기준)
+            // 분류가 나중에 붙으면 지난달·이번 달 금액이 한쪽만 바뀌어 큰 변화처럼 보이기도 한다 (QA 31)
+            if (row.categoryId() == null) {
+                continue;
+            }
+            names.putIfAbsent(row.categoryId(), row.name());
             amounts.computeIfAbsent(row.categoryId(), key -> new long[2])[slot] +=
                     row.amount() != null ? row.amount() : 0;
         }
