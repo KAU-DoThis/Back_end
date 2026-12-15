@@ -24,6 +24,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
 
 @Entity
 @Table(name = "blocks")
@@ -117,6 +118,17 @@ public class Block extends BaseEntity {
 
     public void deposit(long amount) {
         this.balance += amount;
+    }
+
+    // 사용형은 매월 1일~말일이 한 기간이다 (F-04, API 명세 v4 사용형 rule)
+    // 기간이 지났으면 오늘이 속한 달로 넘긴다. 잔액은 그대로 두고 기간만 바꾼다
+    public boolean rollSpendingPeriod(LocalDate today) {
+        if (type != BlockType.SPENDING || dueDate == null || !dueDate.isBefore(today)) {
+            return false;
+        }
+        this.startDate = today.withDayOfMonth(1);
+        this.dueDate = today.with(TemporalAdjusters.lastDayOfMonth());
+        return true;
     }
 
     public void changeOrder(int displayOrder) {
