@@ -174,6 +174,22 @@ class MonthlyReportServiceTest {
     }
 
     @Test
+    @DisplayName("주요 소비 변화: 미분류 거래는 차이가 가장 커도 넣지 않는다 (QA 31)")
+    void categoryChangesWithoutUnclassified() {
+        when(transactionRepository.sumSpentByCategory(USER_ID, AUG_1, SEP_1)).thenReturn(List.of(
+                new CategorySpent(2L, "DELIVERY", "배달", 10L, 172_000L)));
+        when(transactionRepository.sumSpentByCategory(USER_ID, SEP_1, OCT_1)).thenReturn(List.of(
+                new CategorySpent(2L, "DELIVERY", "배달", 7L, 120_000L),
+                new CategorySpent(null, null, null, 30L, 612_000L)));
+
+        MonthlyReportResponse report = service.getMonthly(USER_ID, SEP);
+
+        assertThat(report.categoryChanges()).extracting(MonthlyReportResponse.CategoryChange::categoryId,
+                        MonthlyReportResponse.CategoryChange::name)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(2L, "배달"));
+    }
+
+    @Test
     @DisplayName("절약: 9월에 확정된 목표의 확정·예상 절약액 합과 절약분을 나눈 블록")
     void saving() {
         Category delivery = Category.builder().code("DELIVERY").name("배달").categoryType(CategoryType.EXPENSE)
