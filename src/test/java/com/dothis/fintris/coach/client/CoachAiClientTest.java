@@ -1,6 +1,7 @@
 package com.dothis.fintris.coach.client;
 
 import com.dothis.fintris.global.config.properties.AiProperties;
+import com.dothis.fintris.home.dto.HomeResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -38,7 +39,8 @@ class CoachAiClientTest {
                             "CONFIRMED", "AUTO", null, false, false, false, new CoachFinanceSnapshot.DutchPay(12_000L),
                             new CoachFinanceSnapshot.BlockRef(1L, "생활비"))),
                     List.of(new CoachFinanceSnapshot.Category(12L, "DELIVERY_DINING", "배달/외식", "EXPENSE")),
-                    List.of());
+                    List.of(),
+                    new HomeResponse.DailyGuide(1L, "생활비", 800_000L, 50_000L, 12_000L, 38_000L, 16L, "BLOCK_PERIOD"));
 
     private MockRestServiceServer server;
     private CoachAiClient client;
@@ -80,6 +82,8 @@ class CoachAiClientTest {
                 .andExpect(jsonPath("$.requestId").value("req-1"))
                 .andExpect(jsonPath("$.sessionId").value("room-1"))
                 .andExpect(jsonPath("$.mood.type").value("neutral"))
+                .andExpect(jsonPath("$.dailyGuide.todayAvailable").value(50000))
+                .andExpect(jsonPath("$.dailyGuide.remainingDays").value(16))
                 // AI(app/schemas/finance.py)가 읽는 키 이름·형식
                 .andExpect(jsonPath("$.transactionCoverage.from").value("2026-09-01"))
                 .andExpect(jsonPath("$.transactionCoverage.complete").value(true))

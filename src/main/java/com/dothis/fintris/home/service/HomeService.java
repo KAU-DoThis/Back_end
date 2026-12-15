@@ -107,7 +107,8 @@ public class HomeService {
     }
 
     // 블록 상세(사용형)와 같은 계산: "오늘 가능"은 아침 기준이라 오늘 기본 블록에서 뺀 돈을 되돌린 잔액으로 계산한다
-    private HomeResponse.DailyGuide getDailyGuide(Long userId) {
+    // 홈 화면과 초불이 대화(오늘 쓸 수 있는 돈)가 같은 값을 쓴다. 기본 블록 기간이 없거나 끝났으면 null
+    public HomeResponse.DailyGuide getDailyGuide(Long userId) {
         Block defaultBlock = blockRepository.findFirstByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(userId)
                 .orElse(null);
         if (defaultBlock == null || defaultBlock.getDueDate() == null) {
