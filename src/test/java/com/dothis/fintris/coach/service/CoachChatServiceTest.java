@@ -17,8 +17,6 @@ import com.dothis.fintris.coach.dto.ProposalCreateRequest;
 import com.dothis.fintris.coach.entity.Mood;
 import com.dothis.fintris.coach.entity.ProposalStatus;
 import com.dothis.fintris.global.exception.GeneralException;
-import com.dothis.fintris.home.dto.HomeResponse;
-import com.dothis.fintris.home.service.HomeService;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +53,6 @@ class CoachChatServiceTest {
     @Mock IgnoredWarningFinder ignoredWarningFinder;
     @Mock SavingGoalProposalService savingGoalProposalService;
     @Mock CoachFinanceSnapshotBuilder financeSnapshotBuilder;
-    @Mock HomeService homeService;
     @InjectMocks CoachChatService service;
 
     @BeforeEach
@@ -170,20 +167,6 @@ class CoachChatServiceTest {
         assertThat(request.getValue().text()).isEqualTo("여행에서 생활비로 5만원 옮겨줘");
         assertThat(response).isEqualTo(new CoachMessageResponse("좋은 하루예요", null, true).withMood(Mood.NEUTRAL, 50));
         verify(coachProposalService, never()).propose(any(), any());
-    }
-
-    @Test
-    void 오늘_쓸_수_있는_돈은_홈과_같은_값을_AI에_보낸다() {
-        HomeResponse.DailyGuide guide = new HomeResponse.DailyGuide(
-                1L, "생활비", 800_000L, 50_000L, 12_000L, 38_000L, 16L, "BLOCK_PERIOD");
-        when(homeService.getDailyGuide(USER_ID)).thenReturn(guide);
-        when(coachAiClient.chat(any())).thenReturn(Optional.of(new CoachAiResponse("오늘은 5만원까지 괜찮아요", null)));
-
-        service.send(USER_ID, MESSAGE);
-
-        ArgumentCaptor<CoachAiRequest> request = ArgumentCaptor.forClass(CoachAiRequest.class);
-        verify(coachAiClient).chat(request.capture());
-        assertThat(request.getValue().dailyGuide()).isEqualTo(guide);
     }
 
     @Test

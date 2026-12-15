@@ -15,7 +15,6 @@ import com.dothis.fintris.coach.dto.ProposalActionResponse;
 import com.dothis.fintris.coach.dto.ProposalCreateRequest;
 import com.dothis.fintris.coach.dto.SavingGoalProposalCard;
 import com.dothis.fintris.global.exception.GeneralException;
-import com.dothis.fintris.home.service.HomeService;
 import com.dothis.fintris.saving.service.SavingGoalProposalService;
 import com.dothis.fintris.waitingfund.service.WaitingFundService;
 import lombok.RequiredArgsConstructor;
@@ -62,7 +61,6 @@ public class CoachChatService {
     private final Map<String, Finished> finished = new ConcurrentHashMap<>();
     private final SavingGoalProposalService savingGoalProposalService;
     private final CoachFinanceSnapshotBuilder financeSnapshotBuilder;
-    private final HomeService homeService;
 
     private record Finished(CoachJobResponse response, Instant at) {
     }
@@ -140,8 +138,7 @@ public class CoachChatService {
         return new CoachAiRequest(userId, request.sessionId(), UUID.randomUUID().toString(),
                 request.text(), blocks, waitingFundService.getWaitingFunds(userId),
                 new CoachAiRequest.AiMood(mood.mood().name().toLowerCase(Locale.ROOT)),
-                finance.transactionCoverage(), finance.transactions(), finance.categories(), finance.savingGoals(),
-                homeService.getDailyGuide(userId));
+                finance.transactionCoverage(), finance.transactions(), finance.categories(), finance.savingGoals());
     }
 
     private CoachMessageResponse toMessage(Long userId, Optional<CoachAiResponse> reply) {
