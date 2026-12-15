@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,11 +21,27 @@ public class CodefBankAccountClient {
 
     private final CodefApiClient codefApiClient;
 
-    public BankAccountsResult fetchDemandDepositAccounts(String connectedId, String organization) {
-        CodefResponse response = codefApiClient.post(ACCOUNT_LIST_PATH,
-                Map.of("connectedId", connectedId, "organization", organization));
+    // 우리은행은 조회 때도 출금계좌번호·비밀번호를 요구하므로 있으면 함께 보낸다 (없으면 null)
+    public BankAccountsResult fetchDemandDepositAccounts(String connectedId, String organization,
+                                                         String withdrawAccountNo, String encryptedWithdrawAccountPassword) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("connectedId", connectedId);
+        body.put("organization", organization);
+        if (withdrawAccountNo != null) {
+            body.put("withdrawAccountNo", withdrawAccountNo);
+        }
+        if (encryptedWithdrawAccountPassword != null) {
+            body.put("withdrawAccountPassword", encryptedWithdrawAccountPassword);
+        }
+        CodefResponse response = codefApiClient.post(ACCOUNT_LIST_PATH, body);
         if (!response.isSuccess()) {
-            return BankAccountsResult.failure(response.result().code(), response.result().message());
+            // 어떤 값이 빠졌는지 등 기관이 준 자세한 사유를 덧붙인다
+            String message = response.result().message();
+            String extra = response.result().extraMessage();
+            if (message != null && extra != null && !extra.isBlank()) {
+                message = message + " (" + extra + ")";
+            }
+            return BankAccountsResult.failure(response.result().code(), message);
         }
 
         List<BankAccount> accounts = new ArrayList<>();

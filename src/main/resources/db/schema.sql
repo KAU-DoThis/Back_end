@@ -107,6 +107,8 @@ CREATE TABLE linked_accounts (
     account_name          VARCHAR(100) NULL,
     account_number        VARCHAR(512) NULL COMMENT '전체 계좌번호, 암호화 저장. 카드는 마스킹된 카드번호',
     account_number_last4  CHAR(4)      NULL COMMENT '화면 표시용 뒤 4자리',
+    withdraw_account_no   VARCHAR(512)  NULL COMMENT '출금계좌번호, 암호화 저장. 조회마다 요구하는 기관(우리은행)만',
+    withdraw_account_password VARCHAR(1024) NULL COMMENT 'CODEF 공개키로 암호화된 출금계좌 비밀번호를 한 번 더 암호화 저장. 우리은행만',
     balance               BIGINT       NULL COMMENT '카드는 NULL',
     balance_updated_at    DATETIME(6)  NULL,
     is_active             TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '미배분 잔액 계산 포함 여부',

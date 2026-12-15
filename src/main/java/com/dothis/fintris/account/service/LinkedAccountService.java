@@ -109,19 +109,21 @@ public class LinkedAccountService {
         }
 
         CodefAccountResult registered = codefAccountClient.register(connectedId, institution.getCode(),
-                institution.getType(), item.loginId(), item.encryptedPassword(), item.birthDate());
+                institution.getType(), item.loginId(), item.encryptedPassword(), item.birthDate(),
+                item.withdrawAccountNo(), item.encryptedWithdrawAccountPassword());
         if (!registered.isSuccess()) {
             throw toLinkException(registered.failureCode(), registered.failureMessage());
         }
 
         FetchResult fetched;
         try {
-            fetched = fetchTargets(institution, registered.connectedId(), item.birthDate());
+            fetched = fetchTargets(institution, registered.connectedId(), item);
         } catch (RuntimeException e) {
             rollbackRegistration(registered.connectedId(), institution);
             throw e;
         }
         if (!fetched.isSuccess()) {
+            log.warn("등록은 됐지만 계좌·카드 조회 실패: institution={}, code={}", institution.getCode(), fetched.failureCode());
             rollbackRegistration(registered.connectedId(), institution);
             throw toLinkException(fetched.failureCode(), fetched.failureMessage());
         }
@@ -134,7 +136,7 @@ public class LinkedAccountService {
         List<LinkedAccount> saved;
         try {
             saved = linkedAccountRepository.saveAll(fetched.targets().stream()
-                    .map(target -> toEntity(user, institution, registered.connectedId(), target, now))
+                    .map(target -> toEntity(user, institution, registered.connectedId(), item, target, now))
                     .toList());
         } catch (RuntimeException e) {
             rollbackRegistration(registered.connectedId(), institution);
@@ -203,14 +205,16 @@ public class LinkedAccountService {
     }
 
     // 은행은 수시입출 계좌를, 카드는 보유 카드를 가져와 같은 모양으로 맞춘다
-    private FetchResult fetchTargets(SupportedInstitution institution, String connectedId, String birthDate) {
+    private FetchResult fetchTargets(SupportedInstitution institution, String connectedId,
+                                     LinkedAccountCreateRequest.Item item) {
         if (institution.getType() == LinkedAccountType.CARD) {
-            CardsResult cards = codefCardClient.fetchCards(connectedId, institution.getCode(), birthDate);
+            CardsResult cards = codefCardClient.fetchCards(connectedId, institution.getCode(), item.birthDate());
             return new FetchResult(
                     cards.cards().stream().map(card -> new LinkTarget(card.cardNumber(), card.cardName(), null)).toList(),
                     cards.failureCode(), cards.failureMessage());
         }
-        BankAccountsResult accounts = codefBankAccountClient.fetchDemandDepositAccounts(connectedId, institution.getCode());
+        BankAccountsResult accounts = codefBankAccountClient.fetchDemandDepositAccounts(connectedId, institution.getCode(),
+                item.withdrawAccountNo(), item.encryptedWithdrawAccountPassword());
         return new FetchResult(
                 accounts.accounts().stream()
                         .map(account -> new LinkTarget(account.accountNumber(), account.accountName(), account.balance()))
@@ -219,7 +223,9 @@ public class LinkedAccountService {
     }
 
     private LinkedAccount toEntity(User user, SupportedInstitution institution, String connectedId,
-                                   LinkTarget target, LocalDateTime now) {
+                                   LinkedAccountCreateRequest.Item item, LinkTarget target, LocalDateTime now) {
+        // 조회마다 출금계좌를 요구하는 기관만 남긴다. 다른 기관은 받았더라도 저장하지 않는다
+        boolean keepWithdraw = institution.isWithdrawAccountRequired();
         return LinkedAccount.builder()
                 .user(user)
                 .institutionCode(institution.getCode())
@@ -228,6 +234,8 @@ public class LinkedAccountService {
                 .accountName(target.name())
                 .accountNumber(target.number())
                 .accountNumberLast4(last4(target.number()))
+                .withdrawAccountNo(keepWithdraw ? item.withdrawAccountNo() : null)
+                .withdrawAccountPassword(keepWithdraw ? item.encryptedWithdrawAccountPassword() : null)
                 .balance(target.balance())
                 .balanceUpdatedAt(target.balance() == null ? null : now)
                 // 카드는 잔액이 없어 미배분 잔액 계산에 넣지 않는다

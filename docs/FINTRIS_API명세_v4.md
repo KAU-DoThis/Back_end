@@ -326,7 +326,7 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 
 ### 연동 가능 기관 목록 `GET /institutions?type=BANK`
 `result: { "institutions": [ { "institutionCode": "0004", "name": "국민은행", "type": "BANK", "loginTypes": ["ID_PASSWORD"] } ] }`
-비고: 공동인증서 로그인(`CERTIFICATE`)은 CODEF 유료 서비스라 지원하지 않는다. 우리은행처럼 SMS 추가 인증이 필요한 기관은 목록에서 뺀다. `type`을 생략하면 은행과 카드를 모두 준다.
+비고: 공동인증서 로그인(`CERTIFICATE`)은 CODEF 유료 서비스라 지원하지 않는다. 우리은행(`0020`)은 출금계좌번호·계좌 비밀번호를 함께 보내야 연동된다(아래 `withdrawAccountNo`). `type`을 생략하면 은행과 카드를 모두 준다.
 
 ### 계좌·카드 연동 `POST /linked-accounts`
 **Request body** (인증정보는 FE가 CODEF 공개키로 암호화)
@@ -336,6 +336,7 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 - `birthDate`: 필수, 생년월일 6자리(`YYMMDD`). CODEF 보유카드 조회에 필수이고 은행 아이디 로그인에도 쓴다.
 - `encryptedPassword`: CODEF 공개키로 RSA(PKCS#1 v1.5) 암호화한 Base64 문자열. 서버는 평문을 받지 않고, 저장하지 않으며 CODEF로만 전달한다.
 - `type`이 기관코드의 종류와 다르면 그 기관은 실패로 처리한다.
+- `withdrawAccountNo`, `encryptedWithdrawAccountPassword`: 선택. 우리은행처럼 아이디 로그인에 출금계좌번호·계좌 비밀번호를 요구하는 기관만 보낸다. 비밀번호는 로그인 비밀번호와 같은 방식으로 암호화한다. 우리은행은 거래내역을 조회할 때마다 이 값을 요구해, 서버가 출금계좌번호와 암호화된 비밀번호를 한 번 더 암호화해 `linked_accounts`에 두고(응답에 노출하지 않음) 연동 해제 때 지운다.
 - **[TBD]** FE가 CODEF 공개키를 받는 방식 (앱에 포함 / 조회 API)
 **Response body** `201`
 ```json
