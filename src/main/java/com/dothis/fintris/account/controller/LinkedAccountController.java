@@ -3,7 +3,6 @@ package com.dothis.fintris.account.controller;
 import com.dothis.fintris.account.dto.LinkedAccountCreateRequest;
 import com.dothis.fintris.account.dto.LinkedAccountLinkResponse;
 import com.dothis.fintris.account.dto.LinkedAccountListResponse;
-import com.dothis.fintris.account.dto.LinkedAccountSmsAuthRequest;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.global.api.ApiResponse;
 import com.dothis.fintris.global.api.code.GeneralSuccessCode;
@@ -50,16 +49,5 @@ public class LinkedAccountController {
             @AuthenticationPrincipal Long userId,
             @RequestBody @Valid LinkedAccountCreateRequest request) {
         return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, linkedAccountService.link(userId, request));
-    }
-
-    @Operation(summary = "문자 인증번호 제출",
-            description = "우리은행처럼 문자 인증이 필요한 기관을 서버(Swagger)에서 연동할 때 쓴다. "
-                    + "POST /linked-accounts가 ACCOUNT_SMS_AUTH_REQUIRED를 주면 5분 안에 문자로 받은 인증번호를 보낸다")
-    @PostMapping("/sms-auth")
-    public ApiResponse<LinkedAccountLinkResponse> submitSmsAuth(
-            @AuthenticationPrincipal Long userId,
-            @RequestBody @Valid LinkedAccountSmsAuthRequest request) {
-        return ApiResponse.onSuccess(GeneralSuccessCode.CREATED,
-                linkedAccountService.submitSmsAuth(userId, request.smsAuthNo()));
     }
 }

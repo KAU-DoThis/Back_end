@@ -19,7 +19,6 @@ import com.dothis.fintris.codef.client.CodefBankAccountClient.BankAccountsResult
 import com.dothis.fintris.codef.client.CodefCardClient;
 import com.dothis.fintris.codef.client.CodefCardClient.Card;
 import com.dothis.fintris.codef.client.CodefCardClient.CardsResult;
-import com.dothis.fintris.codef.client.CodefTwoWay;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.Consent;
@@ -33,12 +32,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,8 +57,6 @@ class LinkedAccountServiceTest {
     private static final String KOOKMIN = "0004";
     private static final String SHINHAN = "0088";
     private static final String SHINHAN_CARD = "0306";
-    private static final String WOORI = "0020";
-    private static final CodefTwoWay TWO_WAY = new CodefTwoWay("/path", Map.of(), Map.of());
 
     @Mock LinkedAccountRepository linkedAccountRepository;
     @Mock UserRepository userRepository;
@@ -69,7 +64,6 @@ class LinkedAccountServiceTest {
     @Mock CodefAccountClient codefAccountClient;
     @Mock CodefBankAccountClient codefBankAccountClient;
     @Mock CodefCardClient codefCardClient;
-    @Spy SmsAuthLinkStore smsAuthLinkStore = new SmsAuthLinkStore();
     @InjectMocks LinkedAccountService service;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -105,6 +99,29 @@ class LinkedAccountServiceTest {
 
     private void givenSavedEcho() {
         when(linkedAccountRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    @DisplayName("우리은행은 출금계좌로 등록·조회하고, 동기화에 쓰도록 출금계좌번호·암호화된 비밀번호를 저장한다")
+    void wooriKeepsWithdrawAccount() {
+        givenUserAndExisting(List.of());
+        when(codefAccountClient.register(isNull(), eq("0020"), eq(LinkedAccountType.BANK),
+                eq("codef"), eq("ENC"), eq("980225"), eq("1002123456789"), eq("ENC_PW")))
+                .thenReturn(new CodefAccountResult("cid-1", null, null));
+        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", "0020", "1002123456789", "ENC_PW")).thenReturn(
+                new BankAccountsResult(List.of(new BankAccount("1002123456789", "우리 입출금", 10_000L)), null, null));
+        givenSavedEcho();
+
+        service.link(USER_ID, new LinkedAccountCreateRequest(List.of(new LinkedAccountCreateRequest.Item(
+                "0020", LinkedAccountType.BANK, LinkLoginType.ID_PASSWORD, "codef", "ENC", "980225",
+                "1002123456789", "ENC_PW"))));
+
+        ArgumentCaptor<List<LinkedAccount>> captor = ArgumentCaptor.captor();
+        verify(linkedAccountRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).singleElement().satisfies(account -> {
+            assertThat(account.getWithdrawAccountNo()).isEqualTo("1002123456789");
+            assertThat(account.getWithdrawAccountPassword()).isEqualTo("ENC_PW");
+        });
     }
 
     @Test
@@ -197,79 +214,16 @@ class LinkedAccountServiceTest {
     }
 
     @Test
-    @DisplayName("문자 인증 기관이 아니면 추가 인증(CF-03002)을 미지원 오류로 안내한다")
+    @DisplayName("추가 인증(CF-03002)이 필요하면 미지원 오류로 안내한다")
     void additionalAuthIsUnsupported() {
         givenUserAndExisting(List.of());
         when(codefAccountClient.register(any(), anyString(), any(), anyString(), anyString(), anyString(), any(), any()))
-                .thenReturn(new CodefAccountResult(null, "CF-03002", "추가 인증이 필요합니다.", TWO_WAY));
+                .thenReturn(new CodefAccountResult(null, "CF-03002", "추가 인증이 필요합니다."));
 
         assertThatThrownBy(() -> service.link(USER_ID, request(KOOKMIN)))
                 .isInstanceOf(GeneralException.class)
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(AccountErrorCode.ACCOUNT_ADDITIONAL_AUTH_UNSUPPORTED);
-        assertThat(smsAuthLinkStore.take(USER_ID)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("우리은행 등록에서 인증번호를 요구하면 기다렸다가, 인증번호를 받으면 이어서 연동한다")
-    void wooriContinuesRegisterWithSmsAuth() {
-        ReflectionTestUtils.setField(user, "id", USER_ID);
-        givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), eq(WOORI), any(), anyString(), anyString(), anyString(), any(), any()))
-                .thenReturn(new CodefAccountResult(null, "CF-03002", "추가 인증이 필요합니다.", TWO_WAY));
-
-        assertThatThrownBy(() -> service.link(USER_ID, request(WOORI)))
-                .isInstanceOf(GeneralException.class)
-                .extracting(e -> ((GeneralException) e).getCode())
-                .isEqualTo(AccountErrorCode.ACCOUNT_SMS_AUTH_REQUIRED);
-
-        when(codefAccountClient.continueRegister(TWO_WAY, "123456"))
-                .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", WOORI, null, null)).thenReturn(
-                new BankAccountsResult(List.of(new BankAccount("1002123456789", "우리 입출금", 10_000L)), null, null));
-        givenSavedEcho();
-
-        LinkedAccountLinkResponse response = service.submitSmsAuth(USER_ID, "123456");
-
-        assertThat(response.linkedAccounts()).singleElement()
-                .satisfies(account -> assertThat(account.accountNumberLast4()).isEqualTo("6789"));
-        assertThat(smsAuthLinkStore.take(USER_ID)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("우리은행 보유계좌 조회에서 인증번호를 요구하면 등록을 남겨 두고, 인증번호를 받으면 조회를 이어 간다")
-    void wooriContinuesFetchWithSmsAuth() {
-        ReflectionTestUtils.setField(user, "id", USER_ID);
-        givenUserAndExisting(List.of());
-        when(codefAccountClient.register(any(), eq(WOORI), any(), anyString(), anyString(), anyString(), any(), any()))
-                .thenReturn(new CodefAccountResult("cid-1", null, null));
-        when(codefBankAccountClient.fetchDemandDepositAccounts("cid-1", WOORI, null, null))
-                .thenReturn(new BankAccountsResult(List.of(), "CF-03002", "추가 인증이 필요합니다.", TWO_WAY));
-
-        assertThatThrownBy(() -> service.link(USER_ID, request(WOORI)))
-                .isInstanceOf(GeneralException.class)
-                .extracting(e -> ((GeneralException) e).getCode())
-                .isEqualTo(AccountErrorCode.ACCOUNT_SMS_AUTH_REQUIRED);
-        verify(codefAccountClient, never()).unregister(any(), any(), any());
-
-        when(codefBankAccountClient.continueDemandDepositAccounts(TWO_WAY, "123456")).thenReturn(
-                new BankAccountsResult(List.of(new BankAccount("1002123456789", "우리 입출금", 10_000L)), null, null));
-        givenSavedEcho();
-
-        LinkedAccountLinkResponse response = service.submitSmsAuth(USER_ID, "123456");
-
-        assertThat(response.linkedAccounts()).hasSize(1);
-    }
-
-    @Test
-    @DisplayName("기다리는 연동이 없으면 인증번호를 받지 않는다")
-    void smsAuthWithoutPendingFails() {
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-
-        assertThatThrownBy(() -> service.submitSmsAuth(USER_ID, "123456"))
-                .isInstanceOf(GeneralException.class)
-                .extracting(e -> ((GeneralException) e).getCode())
-                .isEqualTo(AccountErrorCode.ACCOUNT_SMS_AUTH_NOT_FOUND);
     }
 
     @Test

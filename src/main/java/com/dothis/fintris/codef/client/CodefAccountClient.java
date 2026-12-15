@@ -47,17 +47,8 @@ public class CodefAccountClient {
             body.put("connectedId", connectedId);
         }
 
-        String path = connectedId == null ? CREATE_PATH : ADD_PATH;
-        CodefResponse response = codefApiClient.post(path, body);
-        return toResult(response, connectedId).withTwoWay(CodefTwoWay.from(path, body, response));
-    }
-
-    // 문자 인증번호를 붙여 등록을 이어 보낸다
-    public CodefAccountResult continueRegister(CodefTwoWay twoWay, String smsAuthNo) {
-        Map<String, Object> body = twoWay.continueBody(smsAuthNo);
-        CodefResponse response = codefApiClient.post(twoWay.path(), body);
-        return toResult(response, (String) twoWay.body().get("connectedId"))
-                .withTwoWay(CodefTwoWay.from(twoWay.path(), twoWay.body(), response));
+        CodefResponse response = codefApiClient.post(connectedId == null ? CREATE_PATH : ADD_PATH, body);
+        return toResult(response, connectedId);
     }
 
     // 기관 하나의 계정 등록을 CODEF에서 지운다. connectedId는 그대로 남는다
@@ -104,17 +95,7 @@ public class CodefAccountClient {
         return value.isString() && !value.stringValue().isBlank() ? value.stringValue() : null;
     }
 
-    // twoWay가 있으면 문자 인증번호를 받아 이어 보내야 한다
-    public record CodefAccountResult(String connectedId, String failureCode, String failureMessage,
-                                     CodefTwoWay twoWay) {
-
-        public CodefAccountResult(String connectedId, String failureCode, String failureMessage) {
-            this(connectedId, failureCode, failureMessage, null);
-        }
-
-        CodefAccountResult withTwoWay(CodefTwoWay twoWay) {
-            return new CodefAccountResult(connectedId, failureCode, failureMessage, twoWay);
-        }
+    public record CodefAccountResult(String connectedId, String failureCode, String failureMessage) {
 
         static CodefAccountResult success(String connectedId) {
             return new CodefAccountResult(connectedId, null, null);

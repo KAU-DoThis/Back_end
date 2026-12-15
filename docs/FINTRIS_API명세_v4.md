@@ -319,7 +319,6 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 | --- | --- | --- | --- |
 | 연동 가능 기관 목록 | 00-4 연동 | GET | `/institutions?type=BANK\|CARD` |
 | 계좌·카드 연동 | 00-4 연동 | POST | `/linked-accounts` |
-| 문자 인증번호 제출 | 서버 전용(Swagger) | POST | `/linked-accounts/sms-auth` |
 | 연동 목록 | 15 마이 · 연결된 계좌·카드 | GET | `/linked-accounts` |
 | 연동 해제 | 15 마이 | DELETE | `/linked-accounts/{linkedAccountId}` |
 | 수동 동기화 | 15 마이 · 새로 가져오기 | POST | `/linked-accounts/sync` |
@@ -327,7 +326,7 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 
 ### 연동 가능 기관 목록 `GET /institutions?type=BANK`
 `result: { "institutions": [ { "institutionCode": "0004", "name": "국민은행", "type": "BANK", "loginTypes": ["ID_PASSWORD"] } ] }`
-비고: 공동인증서 로그인(`CERTIFICATE`)은 CODEF 유료 서비스라 지원하지 않는다. 우리은행(`0020`)처럼 문자 인증이 필요한 기관은 앱에서 연동하지 않으므로 목록에서 뺀다. 서버(Swagger)에서는 `POST /linked-accounts`와 `POST /linked-accounts/sms-auth`로 연동할 수 있다. `type`을 생략하면 은행과 카드를 모두 준다.
+비고: 공동인증서 로그인(`CERTIFICATE`)은 CODEF 유료 서비스라 지원하지 않는다. 우리은행(`0020`)은 출금계좌번호·계좌 비밀번호를 함께 보내야 연동된다(아래 `withdrawAccountNo`). `type`을 생략하면 은행과 카드를 모두 준다.
 
 ### 계좌·카드 연동 `POST /linked-accounts`
 **Request body** (인증정보는 FE가 CODEF 공개키로 암호화)
@@ -353,18 +352,9 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 ```
 에러: `LINK_CONSENT_REQUIRED`(`403`, `CODEF` 동의가 없거나 철회함), `LINK_INSTITUTION_AUTH_FAILED`(기관 메시지 포함, 일부만 실패하면 `failed`에 담고 201), `LINK_TIMEOUT`(30초 초과 → 백그라운드 재시도)
 - `failed[].message`: 기관이 거절 사유를 주면 그 문구, 아니면 에러 코드의 기본 문구
-- 기관별 실패 코드: `LINK_INSTITUTION_AUTH_FAILED`, `ACCOUNT_ALREADY_LINKED`(이미 연동했거나 같은 요청에 중복), `ACCOUNT_INSTITUTION_NOT_SUPPORTED`, `ACCOUNT_NO_ELIGIBLE_ACCOUNT`(입출금 계좌·카드 없음), `ACCOUNT_ADDITIONAL_AUTH_UNSUPPORTED`(추가 인증 필요), `ACCOUNT_SMS_AUTH_REQUIRED`(문자 인증 기관만. 인증번호를 `/linked-accounts/sms-auth`로 보내야 함)
+- 기관별 실패 코드: `LINK_INSTITUTION_AUTH_FAILED`, `ACCOUNT_ALREADY_LINKED`(이미 연동했거나 같은 요청에 중복), `ACCOUNT_INSTITUTION_NOT_SUPPORTED`, `ACCOUNT_NO_ELIGIBLE_ACCOUNT`(입출금 계좌·카드 없음), `ACCOUNT_ADDITIONAL_AUTH_UNSUPPORTED`(추가 인증 필요)
 - 한 곳도 연동하지 못하면 `201` 대신 첫 실패 사유로 에러 응답
 비고: 최근 3개월 거래 수집 → 분류 → **입금원 분석(정기/추가 입금)** → 초기 블록 구성안 준비. connectedId는 응답에 넣지 않는다.
-
-### 문자 인증번호 제출 `POST /linked-accounts/sms-auth`
-서버 전용. 앱 화면에서는 쓰지 않는다.
-**Request body** `{ "smsAuthNo": "123456" }` (숫자 4~8자리)
-**Response body** `201` — `POST /linked-accounts`와 같은 형식, `failed`는 빈 배열
-- `POST /linked-accounts`가 `ACCOUNT_SMS_AUTH_REQUIRED`를 준 뒤 **5분 안에** 보낸다. 사용자마다 기다리는 연동은 하나이고, 새로 연동을 요청하면 이전 것은 버린다.
-- 처음 요청 내용(암호화된 비밀번호 포함)은 5분 동안 서버 메모리에만 두고 DB에 저장하지 않는다.
-- 인증번호를 또 요구하면 다시 `ACCOUNT_SMS_AUTH_REQUIRED`를 준다.
-에러: `ACCOUNT_SMS_AUTH_NOT_FOUND`(`404`, 기다리는 연동이 없거나 5분이 지남 → 연동을 처음부터 다시), 인증번호가 틀리면 `LINK_INSTITUTION_AUTH_FAILED`(기관 메시지 포함)
 
 ### 연동 목록 `GET /linked-accounts`
 `result: { "totalBalance": 4577000, "lastSyncedAt": "2026-10-14T09:00:00+09:00", "linkedAccounts": [ { "linkedAccountId": 3, "institutionName": "KB국민", "type": "BANK", "accountName": "입출금", "accountNumberLast4": "1234", "balance": 2687000, "isActive": true, "status": "ACTIVE", "lastSyncedAt": "..." } ] }`

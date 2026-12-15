@@ -34,16 +34,6 @@ public class CodefBankAccountClient {
             body.put("withdrawAccountPassword", encryptedWithdrawAccountPassword);
         }
         CodefResponse response = codefApiClient.post(ACCOUNT_LIST_PATH, body);
-        return toResult(response, CodefTwoWay.from(ACCOUNT_LIST_PATH, body, response));
-    }
-
-    // 문자 인증번호를 붙여 보유계좌 조회를 이어 보낸다
-    public BankAccountsResult continueDemandDepositAccounts(CodefTwoWay twoWay, String smsAuthNo) {
-        CodefResponse response = codefApiClient.post(twoWay.path(), twoWay.continueBody(smsAuthNo));
-        return toResult(response, CodefTwoWay.from(twoWay.path(), twoWay.body(), response));
-    }
-
-    private BankAccountsResult toResult(CodefResponse response, CodefTwoWay twoWay) {
         if (!response.isSuccess()) {
             // 어떤 값이 빠졌는지 등 기관이 준 자세한 사유를 덧붙인다
             String message = response.result().message();
@@ -51,7 +41,7 @@ public class CodefBankAccountClient {
             if (message != null && extra != null && !extra.isBlank()) {
                 message = message + " (" + extra + ")";
             }
-            return BankAccountsResult.failure(response.result().code(), message, twoWay);
+            return BankAccountsResult.failure(response.result().code(), message);
         }
 
         List<BankAccount> accounts = new ArrayList<>();
@@ -100,20 +90,14 @@ public class CodefBankAccountClient {
     public record BankAccount(String accountNumber, String accountName, Long balance) {
     }
 
-    // twoWay가 있으면 문자 인증번호를 받아 이어 보내야 한다
-    public record BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage,
-                                     CodefTwoWay twoWay) {
-
-        public BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage) {
-            this(accounts, failureCode, failureMessage, null);
-        }
+    public record BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage) {
 
         static BankAccountsResult success(List<BankAccount> accounts) {
             return new BankAccountsResult(accounts, null, null);
         }
 
-        static BankAccountsResult failure(String code, String message, CodefTwoWay twoWay) {
-            return new BankAccountsResult(List.of(), code, message, twoWay);
+        static BankAccountsResult failure(String code, String message) {
+            return new BankAccountsResult(List.of(), code, message);
         }
 
         public boolean isSuccess() {

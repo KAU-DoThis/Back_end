@@ -167,37 +167,6 @@ class CodefAccountClientTest {
     }
 
     @Test
-    @DisplayName("추가 인증을 요구하면 이어 보낼 정보를 돌려주고, 인증번호를 붙여 같은 경로로 다시 보낸다")
-    void continuesRegisterWithSmsAuthNo() {
-        when(codefApiClient.post(anyString(), any())).thenReturn(
-                response("CF-03002", "추가 인증이 필요합니다.", """
-                        {"continue2Way": true, "method": "smsAuthNo", "jobIndex": 0, "threadIndex": 1,
-                         "jti": "jti-1", "twoWayTimestamp": 1700000000000}
-                        """),
-                response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
-
-        CodefAccountResult first = client.register(null, "0020", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
-        assertThat(first.isSuccess()).isFalse();
-        assertThat(first.failureCode()).isEqualTo("CF-03002");
-        assertThat(first.twoWay()).isNotNull();
-
-        CodefAccountResult second = client.continueRegister(first.twoWay(), "123456");
-
-        ArgumentCaptor<Object> body = ArgumentCaptor.captor();
-        verify(codefApiClient, org.mockito.Mockito.times(2))
-                .post(org.mockito.ArgumentMatchers.eq(CREATE_PATH), body.capture());
-        @SuppressWarnings("unchecked")
-        Map<String, Object> continued = (Map<String, Object>) body.getAllValues().get(1);
-        assertThat(continued).containsEntry("is2Way", true).containsEntry("smsAuthNo", "123456")
-                .containsEntry("twoWayInfo", Map.of("jobIndex", 0, "threadIndex", 1, "jti", "jti-1",
-                        "twoWayTimestamp", 1700000000000L));
-        assertThat(firstAccount(continued)).containsEntry("password", "ENCRYPTED");
-        assertThat(second.isSuccess()).isTrue();
-        assertThat(second.connectedId()).isEqualTo("cid-1");
-        assertThat(second.twoWay()).isNull();
-    }
-
-    @Test
     @DisplayName("삭제는 delete 경로로 기관 정보와 connectedId만 보내고 비밀번호는 싣지 않는다")
     void unregisterSendsInstitutionOnly() {
         when(codefApiClient.post(anyString(), any())).thenReturn(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));

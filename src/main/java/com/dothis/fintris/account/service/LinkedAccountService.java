@@ -11,16 +11,12 @@ import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.entity.SupportedInstitution;
 import com.dothis.fintris.account.exception.AccountLinkRejectedException;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
-import com.dothis.fintris.account.service.SmsAuthLinkStore.LoginExtras;
-import com.dothis.fintris.account.service.SmsAuthLinkStore.PendingLink;
-import com.dothis.fintris.account.service.SmsAuthLinkStore.Step;
 import com.dothis.fintris.codef.client.CodefAccountClient;
 import com.dothis.fintris.codef.client.CodefAccountClient.CodefAccountResult;
 import com.dothis.fintris.codef.client.CodefBankAccountClient;
 import com.dothis.fintris.codef.client.CodefBankAccountClient.BankAccountsResult;
 import com.dothis.fintris.codef.client.CodefCardClient;
 import com.dothis.fintris.codef.client.CodefCardClient.CardsResult;
-import com.dothis.fintris.codef.client.CodefTwoWay;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.user.code.UserErrorCode;
 import com.dothis.fintris.user.entity.Consent;
@@ -30,11 +26,9 @@ import com.dothis.fintris.user.repository.ConsentRepository;
 import com.dothis.fintris.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -51,8 +45,6 @@ public class LinkedAccountService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final String ADDITIONAL_AUTH_REQUIRED = "CF-03002";
-    // CODEF 추가 인증 제한 시간에 맞춘 값. 지나면 CODEF도 이어 보내기를 받지 않는다
-    private static final Duration SMS_AUTH_TIMEOUT = Duration.ofMinutes(5);
 
     private final LinkedAccountRepository linkedAccountRepository;
     private final UserRepository userRepository;
@@ -60,7 +52,6 @@ public class LinkedAccountService {
     private final CodefAccountClient codefAccountClient;
     private final CodefBankAccountClient codefBankAccountClient;
     private final CodefCardClient codefCardClient;
-    private final SmsAuthLinkStore smsAuthLinkStore;
 
     @Transactional(readOnly = true)
     public LinkedAccountListResponse getLinkedAccounts(Long userId) {
@@ -120,79 +111,24 @@ public class LinkedAccountService {
         CodefAccountResult registered = codefAccountClient.register(connectedId, institution.getCode(),
                 institution.getType(), item.loginId(), item.encryptedPassword(), item.birthDate(),
                 item.withdrawAccountNo(), item.encryptedWithdrawAccountPassword());
-        return afterRegister(user, institution, new LoginExtras(item.birthDate(), item.withdrawAccountNo(),
-                item.encryptedWithdrawAccountPassword()), registered);
-    }
-
-    // 문자 인증번호를 받아 기다리던 연동을 이어 간다. 인증번호를 또 요구하면 다시 기다린다
-    public LinkedAccountLinkResponse submitSmsAuth(Long userId, String smsAuthNo) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
-        PendingLink pending = smsAuthLinkStore.take(userId)
-                .orElseThrow(() -> GeneralException.of(AccountErrorCode.ACCOUNT_SMS_AUTH_NOT_FOUND));
-        if (pending.isExpired(LocalDateTime.now(KST))) {
-            discard(pending);
-            throw GeneralException.of(AccountErrorCode.ACCOUNT_SMS_AUTH_NOT_FOUND);
-        }
-
-        LinkOutcome outcome;
-        if (pending.step() == Step.REGISTER) {
-            outcome = afterRegister(user, pending.institution(), pending.extras(),
-                    codefAccountClient.continueRegister(pending.twoWay(), smsAuthNo));
-        } else {
-            FetchResult fetched;
-            try {
-                fetched = FetchResult.from(codefBankAccountClient.continueDemandDepositAccounts(pending.twoWay(), smsAuthNo));
-            } catch (RuntimeException e) {
-                rollbackRegistration(pending.connectedId(), pending.institution());
-                throw e;
-            }
-            outcome = afterFetch(user, pending.institution(), pending.connectedId(), pending.extras(), fetched);
-        }
-        return new LinkedAccountLinkResponse(outcome.accounts().stream().map(LinkedAccountResponse::from).toList(),
-                List.of());
-    }
-
-    // 인증번호를 받지 못하고 시간이 지난 연동을 지운다
-    @Scheduled(fixedDelay = 60_000)
-    public void discardExpiredSmsAuth() {
-        smsAuthLinkStore.removeExpired(LocalDateTime.now(KST)).forEach(this::discard);
-    }
-
-    private LinkOutcome afterRegister(User user, SupportedInstitution institution, LoginExtras extras,
-                                      CodefAccountResult registered) {
-        if (registered.twoWay() != null && institution.isSmsAuthRequired()) {
-            throw waitForSmsAuth(user.getId(), new PendingLink(institution, Step.REGISTER, null, extras,
-                    registered.twoWay(), LocalDateTime.now(KST).plus(SMS_AUTH_TIMEOUT)));
-        }
         if (!registered.isSuccess()) {
             throw toLinkException(registered.failureCode(), registered.failureMessage());
         }
 
         FetchResult fetched;
         try {
-            fetched = fetchTargets(institution, registered.connectedId(), extras);
+            fetched = fetchTargets(institution, registered.connectedId(), item);
         } catch (RuntimeException e) {
             rollbackRegistration(registered.connectedId(), institution);
             throw e;
         }
-        return afterFetch(user, institution, registered.connectedId(), extras, fetched);
-    }
-
-    private LinkOutcome afterFetch(User user, SupportedInstitution institution, String connectedId, LoginExtras extras,
-                                   FetchResult fetched) {
-        // 등록은 CODEF에 남겨 두고 인증번호를 기다린다. 시간이 지나면 등록을 지운다
-        if (fetched.twoWay() != null && institution.isSmsAuthRequired()) {
-            throw waitForSmsAuth(user.getId(), new PendingLink(institution, Step.FETCH, connectedId, extras,
-                    fetched.twoWay(), LocalDateTime.now(KST).plus(SMS_AUTH_TIMEOUT)));
-        }
         if (!fetched.isSuccess()) {
             log.warn("등록은 됐지만 계좌·카드 조회 실패: institution={}, code={}", institution.getCode(), fetched.failureCode());
-            rollbackRegistration(connectedId, institution);
+            rollbackRegistration(registered.connectedId(), institution);
             throw toLinkException(fetched.failureCode(), fetched.failureMessage());
         }
         if (fetched.targets().isEmpty()) {
-            rollbackRegistration(connectedId, institution);
+            rollbackRegistration(registered.connectedId(), institution);
             throw GeneralException.of(AccountErrorCode.ACCOUNT_NO_ELIGIBLE_ACCOUNT);
         }
 
@@ -200,26 +136,13 @@ public class LinkedAccountService {
         List<LinkedAccount> saved;
         try {
             saved = linkedAccountRepository.saveAll(fetched.targets().stream()
-                    .map(target -> toEntity(user, institution, connectedId, extras, target, now))
+                    .map(target -> toEntity(user, institution, registered.connectedId(), item, target, now))
                     .toList());
         } catch (RuntimeException e) {
-            rollbackRegistration(connectedId, institution);
+            rollbackRegistration(registered.connectedId(), institution);
             throw e;
         }
-        return new LinkOutcome(connectedId, saved);
-    }
-
-    // 같은 사용자가 기다리던 연동이 있으면 버리고 새로 기다린다
-    private GeneralException waitForSmsAuth(Long userId, PendingLink pending) {
-        smsAuthLinkStore.put(userId, pending).ifPresent(this::discard);
-        return GeneralException.of(AccountErrorCode.ACCOUNT_SMS_AUTH_REQUIRED);
-    }
-
-    // 보유계좌 조회에서 멈춘 연동은 CODEF에 등록이 남아 있으므로 지운다
-    private void discard(PendingLink pending) {
-        if (pending.step() == Step.FETCH) {
-            rollbackRegistration(pending.connectedId(), pending.institution());
-        }
+        return new LinkOutcome(registered.connectedId(), saved);
     }
 
     // CODEF 등록을 먼저 지우고 성공하면 같은 기관의 계좌·카드를 모두 해제한다
@@ -282,19 +205,25 @@ public class LinkedAccountService {
     }
 
     // 은행은 수시입출 계좌를, 카드는 보유 카드를 가져와 같은 모양으로 맞춘다
-    private FetchResult fetchTargets(SupportedInstitution institution, String connectedId, LoginExtras extras) {
+    private FetchResult fetchTargets(SupportedInstitution institution, String connectedId,
+                                     LinkedAccountCreateRequest.Item item) {
         if (institution.getType() == LinkedAccountType.CARD) {
-            CardsResult cards = codefCardClient.fetchCards(connectedId, institution.getCode(), extras.birthDate());
+            CardsResult cards = codefCardClient.fetchCards(connectedId, institution.getCode(), item.birthDate());
             return new FetchResult(
                     cards.cards().stream().map(card -> new LinkTarget(card.cardNumber(), card.cardName(), null)).toList(),
-                    cards.failureCode(), cards.failureMessage(), null);
+                    cards.failureCode(), cards.failureMessage());
         }
-        return FetchResult.from(codefBankAccountClient.fetchDemandDepositAccounts(connectedId, institution.getCode(),
-                extras.withdrawAccountNo(), extras.encryptedWithdrawAccountPassword()));
+        BankAccountsResult accounts = codefBankAccountClient.fetchDemandDepositAccounts(connectedId, institution.getCode(),
+                item.withdrawAccountNo(), item.encryptedWithdrawAccountPassword());
+        return new FetchResult(
+                accounts.accounts().stream()
+                        .map(account -> new LinkTarget(account.accountNumber(), account.accountName(), account.balance()))
+                        .toList(),
+                accounts.failureCode(), accounts.failureMessage());
     }
 
     private LinkedAccount toEntity(User user, SupportedInstitution institution, String connectedId,
-                                   LoginExtras extras, LinkTarget target, LocalDateTime now) {
+                                   LinkedAccountCreateRequest.Item item, LinkTarget target, LocalDateTime now) {
         // 조회마다 출금계좌를 요구하는 기관만 남긴다. 다른 기관은 받았더라도 저장하지 않는다
         boolean keepWithdraw = institution.isWithdrawAccountRequired();
         return LinkedAccount.builder()
@@ -305,8 +234,8 @@ public class LinkedAccountService {
                 .accountName(target.name())
                 .accountNumber(target.number())
                 .accountNumberLast4(last4(target.number()))
-                .withdrawAccountNo(keepWithdraw ? extras.withdrawAccountNo() : null)
-                .withdrawAccountPassword(keepWithdraw ? extras.encryptedWithdrawAccountPassword() : null)
+                .withdrawAccountNo(keepWithdraw ? item.withdrawAccountNo() : null)
+                .withdrawAccountPassword(keepWithdraw ? item.encryptedWithdrawAccountPassword() : null)
                 .balance(target.balance())
                 .balanceUpdatedAt(target.balance() == null ? null : now)
                 // 카드는 잔액이 없어 미배분 잔액 계산에 넣지 않는다
@@ -319,7 +248,7 @@ public class LinkedAccountService {
         return digits.length() <= 4 ? digits : digits.substring(digits.length() - 4);
     }
 
-    // 문자 인증 기관이 아니면 추가 인증은 지원하지 않고, 그 밖의 거절은 기관이 준 사유를 그대로 전달한다
+    // 추가 인증은 아직 지원하지 않고, 그 밖의 거절은 기관이 준 사유를 그대로 전달한다
     private GeneralException toLinkException(String code, String message) {
         if (ADDITIONAL_AUTH_REQUIRED.equals(code)) {
             return GeneralException.of(AccountErrorCode.ACCOUNT_ADDITIONAL_AUTH_UNSUPPORTED);
@@ -333,16 +262,7 @@ public class LinkedAccountService {
     private record LinkTarget(String number, String name, Long balance) {
     }
 
-    private record FetchResult(List<LinkTarget> targets, String failureCode, String failureMessage,
-                               CodefTwoWay twoWay) {
-
-        static FetchResult from(BankAccountsResult accounts) {
-            return new FetchResult(
-                    accounts.accounts().stream()
-                            .map(account -> new LinkTarget(account.accountNumber(), account.accountName(), account.balance()))
-                            .toList(),
-                    accounts.failureCode(), accounts.failureMessage(), accounts.twoWay());
-        }
+    private record FetchResult(List<LinkTarget> targets, String failureCode, String failureMessage) {
 
         boolean isSuccess() {
             return failureCode == null;
