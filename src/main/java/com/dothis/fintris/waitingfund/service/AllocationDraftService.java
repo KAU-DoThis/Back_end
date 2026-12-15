@@ -2,6 +2,7 @@ package com.dothis.fintris.waitingfund.service;
 
 import com.dothis.fintris.block.dto.BlockResponse;
 import com.dothis.fintris.block.entity.Block;
+import com.dothis.fintris.block.entity.BlockRule;
 import com.dothis.fintris.block.entity.BlockStatus;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
@@ -11,6 +12,7 @@ import com.dothis.fintris.block.simulation.BlockSimulationService;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.saving.entity.SavingGoal;
 import com.dothis.fintris.saving.repository.SavingGoalRepository;
+import com.dothis.fintris.waitingfund.client.AllocationAiRequest;
 import com.dothis.fintris.waitingfund.code.WaitingFundErrorCode;
 import com.dothis.fintris.waitingfund.dto.AllocationDraftResponse;
 import com.dothis.fintris.waitingfund.dto.WaitingFundResponse;
@@ -24,9 +26,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 // 배분하기 화면 초기값: 요약 카드 내역, 넣을 수 있는 블록과 처음 채워 둘 금액 (06 절약분 · 06-C 추가 입금)
 // 금액 계산은 미리보기·확정과 같은 부족액(BlockSimulationService.shortfall)을 쓴다. 저장하는 것은 없다
@@ -47,14 +51,47 @@ public class AllocationDraftService {
     private record Candidate(Block block, BlockResponse view, long shortfall, boolean canReceive) {
     }
 
+    // AI 제안에 쓰는 자료: AI에 보낼 요청, 넣을 수 있는 블록, AI가 실패했을 때 대신 줄 추천값(배분 화면 suggestedAmount와 같음)
+    public record ProposalInput(long fundAmount, AllocationAiRequest request, Set<Long> receivableBlockIds,
+                                Map<Long, Long> fallback) {
+    }
+
     public AllocationDraftResponse getDraft(Long userId, Long waitingFundId) {
+        WaitingFund fund = findOpenFund(userId, waitingFundId);
+        List<Candidate> candidates = candidates(userId);
+        Map<Long, Long> suggested = suggest(candidates, fund.getAmount());
+        List<AllocationDraftResponse.Target> targets = candidates.stream()
+                .map(candidate -> toTarget(candidate, fund.getSource(),
+                        suggested.getOrDefault(candidate.block().getId(), 0L)))
+                .toList();
+
+        return new AllocationDraftResponse(WaitingFundResponse.from(fund), breakdown(fund), note(fund.getSource()),
+                targets);
+    }
+
+    public ProposalInput proposalInput(Long userId, Long waitingFundId, String requestId) {
+        WaitingFund fund = findOpenFund(userId, waitingFundId);
+        List<Candidate> candidates = candidates(userId);
+        List<AllocationAiRequest.AiBlock> blocks = candidates.stream().map(AllocationDraftService::toAiBlock).toList();
+        AllocationAiRequest request = new AllocationAiRequest(userId, requestId,
+                new AllocationAiRequest.Fund(fund.getId(), fund.getAmount(), blankToNull(fund.getLabel())), blocks);
+        Set<Long> receivable = candidates.stream().filter(Candidate::canReceive)
+                .map(candidate -> candidate.block().getId())
+                .collect(Collectors.toUnmodifiableSet());
+        return new ProposalInput(fund.getAmount(), request, receivable, suggest(candidates, fund.getAmount()));
+    }
+
+    // 다 나눈 나눌 돈은 목록에서 빠지므로 배분 화면도 열지 않는다
+    private WaitingFund findOpenFund(Long userId, Long waitingFundId) {
         WaitingFund fund = blockSimulationService.findOwnedFund(userId, waitingFundId);
-        // 다 나눈 나눌 돈은 목록에서 빠지므로 배분 화면도 열지 않는다
         if (fund.getAmount() <= 0) {
             throw GeneralException.of(WaitingFundErrorCode.WAITING_FUND_NOT_FOUND);
         }
-        LocalDate today = LocalDate.now(KST);
+        return fund;
+    }
 
+    private List<Candidate> candidates(Long userId) {
+        LocalDate today = LocalDate.now(KST);
         List<Block> blocks = blockRepository.findAllByUser_IdAndDeletedAtIsNullOrderByDisplayOrderAsc(userId);
         Map<Long, BlockStatusJudge.Judgement> statuses = blockStatusService.judgeAll(blocks);
         List<Candidate> candidates = new ArrayList<>();
@@ -65,15 +102,33 @@ public class AllocationDraftService {
         }
         candidates.sort(Comparator.comparingInt(AllocationDraftService::rank)
                 .thenComparingInt(candidate -> candidate.block().getDisplayOrder()));
+        return candidates;
+    }
 
-        Map<Long, Long> suggested = suggest(candidates, fund.getAmount());
-        List<AllocationDraftResponse.Target> targets = candidates.stream()
-                .map(candidate -> toTarget(candidate, fund.getSource(),
-                        suggested.getOrDefault(candidate.block().getId(), 0L)))
-                .toList();
+    private static AllocationAiRequest.AiBlock toAiBlock(Candidate candidate) {
+        Block block = candidate.block();
+        BlockResponse view = candidate.view();
+        BlockRule rule = block.getRule();
+        AllocationAiRequest.Rule aiRule = rule == null ? null : new AllocationAiRequest.Rule(
+                rule.monthlyAmount(), rule.monthlyTarget(), rule.payAmount(), rule.payDay());
+        return new AllocationAiRequest.AiBlock(
+                block.getId(),
+                block.getName(),
+                block.getType().name(),
+                Math.max(0, block.getBalance()),
+                view.capacity(),
+                block.getTargetAmount(),
+                view.status() == null ? null : view.status().name(),
+                block.isDefault(),
+                block.getDueDate(),
+                view.dDay(),
+                aiRule,
+                candidate.shortfall() > 0 ? candidate.shortfall() : null,
+                candidate.canReceive());
+    }
 
-        return new AllocationDraftResponse(WaitingFundResponse.from(fund), breakdown(fund), note(fund.getSource()),
-                targets);
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     // 목표형은 목표 금액을, 고정지출형은 이번 납부액을 다 채웠으면 더 넣을 필요가 없다
@@ -99,7 +154,7 @@ public class AllocationDraftService {
     // 상태가 나쁜 블록에 모자란 만큼 먼저 넣고, 남는 돈은 첫 안전한 목표형 블록에 넣는다 (시안 06: 여행 먼저, 나머지는 저축)
     // 기본 블록에는 미리 넣지 않는다. 남은 돈은 사용자가 고르거나 leftoverTo로 처리한다
     private static Map<Long, Long> suggest(List<Candidate> candidates, long total) {
-        Map<Long, Long> amounts = new HashMap<>();
+        Map<Long, Long> amounts = new LinkedHashMap<>();
         long left = total;
         for (Candidate candidate : candidates) {
             if (left <= 0 || candidate.block().isDefault() || !candidate.canReceive()

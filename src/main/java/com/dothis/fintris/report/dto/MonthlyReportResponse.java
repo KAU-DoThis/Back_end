@@ -72,7 +72,7 @@ public record MonthlyReportResponse(
     }
 
     public record CategoryChange(
-            @Schema(description = "분류 전 거래는 null", example = "2") Long categoryId,
+            @Schema(description = "미분류 거래는 주요 소비 변화에 넣지 않는다", example = "2") Long categoryId,
             @Schema(example = "배달") String name,
             @Schema(example = "172000") long previous,
             @Schema(example = "120000") long current,
