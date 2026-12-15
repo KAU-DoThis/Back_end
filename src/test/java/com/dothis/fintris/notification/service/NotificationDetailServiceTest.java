@@ -15,6 +15,7 @@ import com.dothis.fintris.notification.entity.Notification;
 import com.dothis.fintris.notification.entity.NotificationType;
 import com.dothis.fintris.notification.repository.NotificationRepository;
 import com.dothis.fintris.saving.dto.SavingSuggestionListResponse;
+import com.dothis.fintris.saving.entity.SuggestionStatus;
 import com.dothis.fintris.saving.service.SavingSuggestionService;
 import com.dothis.fintris.transaction.repository.CategorySpent;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
@@ -116,7 +117,7 @@ class NotificationDetailServiceTest {
     }
 
     @Test
-    @DisplayName("많이 더 쓴 카테고리에 절약 후보가 있으면 그 id를 주고, 없으면 절약 목표 만들기를 뺀다")
+    @DisplayName("많이 더 쓴 카테고리에 절약 후보가 있으면 그 id를 주고, 없거나 관심 없음이면 절약 목표 만들기를 뺀다")
     void savingSuggestionOfTopIncrease() {
         given(NotificationType.BURN_RATE, 10L);
         Block living = Block.builder().id(10L).user(user()).type(BlockType.SPENDING).name("생활비")
@@ -127,7 +128,7 @@ class NotificationDetailServiceTest {
         when(savingSuggestionService.getSuggestions(USER_ID)).thenReturn(new SavingSuggestionListResponse(List.of(
                 new SavingSuggestionListResponse.Item(21L,
                         new SavingSuggestionListResponse.CategoryItem(2L, "DELIVERY_DINING", "배달/외식"),
-                        null, null, null, 0, null, 0, null)), List.of()));
+                        null, null, null, 0, null, 0, SuggestionStatus.PENDING)), List.of()));
 
         BurnRateDetailResponse detail = (BurnRateDetailResponse) service.getDetail(USER_ID, 301L);
 
@@ -135,7 +136,11 @@ class NotificationDetailServiceTest {
         assertThat(detail.actions()).containsExactly("FILL_FROM_OTHER", "CREATE_SAVING_GOAL");
         assertThat(detail.advice()).startsWith("배달/외식에 평소보다 120,000원 더 썼어요.");
 
-        when(savingSuggestionService.getSuggestions(USER_ID)).thenReturn(new SavingSuggestionListResponse(List.of(), List.of()));
+        // 관심 없음으로 둔 후보는 권하지 않는다
+        when(savingSuggestionService.getSuggestions(USER_ID)).thenReturn(new SavingSuggestionListResponse(List.of(
+                new SavingSuggestionListResponse.Item(21L,
+                        new SavingSuggestionListResponse.CategoryItem(2L, "DELIVERY_DINING", "배달/외식"),
+                        null, null, null, 0, null, 0, SuggestionStatus.DISMISSED)), List.of()));
 
         BurnRateDetailResponse noSuggestion = (BurnRateDetailResponse) service.getDetail(USER_ID, 301L);
 
