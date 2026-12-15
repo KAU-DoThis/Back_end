@@ -353,7 +353,7 @@ class MonthlyReportServiceTest {
     }
 
     @Test
-    @DisplayName("한 달 정리: 전체 지출이 늘었으면 늘어난 카테고리를 '특히', 줄었으면 '대신'으로 잇는다")
+    @DisplayName("한 달 정리: 전체 지출이 늘었으면 늘어난 카테고리를 '특히', 줄었으면 '대신'으로 잇고 문장마다 줄을 바꾼다")
     void commentConnector() {
         MonthlyReportResponse.Saving noSaving = new MonthlyReportResponse.Saving(0, 0, 0, List.of());
         List<MonthlyReportResponse.CategoryChange> delivery =
@@ -364,7 +364,8 @@ class MonthlyReportServiceTest {
         String decreased = MonthlyReportService.comment(java.time.YearMonth.of(2026, 11),
                 new MonthlyReportResponse.Spending(900_000, 1_000_000, -100_000, -10, List.of()), noSaving, delivery).text();
 
-        assertThat(increased).contains("지난달보다 218,800원 늘었어요. 특히 배달/외식 지출이 146,900원 늘었어요");
-        assertThat(decreased).contains("지난달보다 100,000원 줄었어요. 대신 배달/외식 지출이 146,900원 늘었어요");
+        assertThat(increased).isEqualTo("11월에는 1,218,800원을 썼어요.\n지난달보다 218,800원 늘었어요.\n"
+                + "특히 배달/외식 지출이 146,900원 늘었어요.\n이번 달 절약 후보에서 같이 볼까요?");
+        assertThat(decreased).contains("지난달보다 100,000원 줄었어요.\n대신 배달/외식 지출이 146,900원 늘었어요.");
     }
 }

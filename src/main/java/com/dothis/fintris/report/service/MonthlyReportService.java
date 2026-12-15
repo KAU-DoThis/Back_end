@@ -376,21 +376,24 @@ public class MonthlyReportService {
     // TODO: AI 서버에 한 달 정리 문장 API가 생기면 AI 문장으로 바꾸고, 숫자가 다르면 이 템플릿을 쓴다 (F-13)
     static MonthlyReportResponse.Comment comment(YearMonth month, MonthlyReportResponse.Spending spending,
                                                  MonthlyReportResponse.Saving saving, List<CategoryChange> changes) {
-        StringBuilder text = new StringBuilder();
-        text.append(month.getMonthValue()).append("월에는 ").append(won(spending.total())).append("원을 썼어요.");
+        // 문장마다 줄을 바꿔 읽기 쉽게 한다 (QA 44행)
+        List<String> lines = new ArrayList<>();
+        lines.add(month.getMonthValue() + "월에는 " + won(spending.total()) + "원을 썼어요.");
         long diff = spending.changeAmount();
         if (spending.previousTotal() > 0 && diff != 0) {
-            text.append(" 지난달보다 ").append(won(Math.abs(diff))).append(diff < 0 ? "원 줄었어요." : "원 늘었어요.");
+            lines.add("지난달보다 " + won(Math.abs(diff)) + (diff < 0 ? "원 줄었어요." : "원 늘었어요."));
         }
         if (saving.confirmed() > 0) {
-            text.append(" 절약 목표로 ").append(won(saving.confirmed())).append("원을 모았어요.");
+            lines.add("절약 목표로 " + won(saving.confirmed()) + "원을 모았어요.");
         }
-        // 전체 지출이 줄었으면 늘어난 카테고리는 "대신", 그 밖(늘었거나 비교할 달이 없음)에는 "특히"로 잇는다 (QA)
-        String connector = spending.previousTotal() > 0 && diff < 0 ? " 대신 " : " 특히 ";
-        changes.stream().filter(c -> c.change() > 0).findFirst().ifPresent(c ->
-                text.append(connector).append(c.name()).append(" 지출이 ").append(won(c.change()))
-                        .append("원 늘었어요. 다음 달 절약 후보로 같이 볼까요?"));
-        return new MonthlyReportResponse.Comment(text.toString(), "TEMPLATE");
+        // 전체 지출이 줄었으면 늘어난 카테고리는 "대신", 그 밖(늘었거나 비교할 달이 없음)에는 "특히"로 잇는다 (QA 46행)
+        // 앱 버튼이 "이번 달 절약 후보 보기"라서 같은 말로 묻는다 (QA 47행)
+        String connector = spending.previousTotal() > 0 && diff < 0 ? "대신 " : "특히 ";
+        changes.stream().filter(c -> c.change() > 0).findFirst().ifPresent(c -> {
+            lines.add(connector + c.name() + " 지출이 " + won(c.change()) + "원 늘었어요.");
+            lines.add("이번 달 절약 후보에서 같이 볼까요?");
+        });
+        return new MonthlyReportResponse.Comment(String.join("\n", lines), "TEMPLATE");
     }
 
     private static String won(long amount) {
