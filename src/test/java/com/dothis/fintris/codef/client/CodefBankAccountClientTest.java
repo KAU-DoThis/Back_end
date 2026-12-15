@@ -40,11 +40,24 @@ class CodefBankAccountClientTest {
     void requestsAccountListWithConnectedIdAndOrganization() {
         givenSuccess("{}");
 
-        client.fetchDemandDepositAccounts("cid-1", "0004");
+        client.fetchDemandDepositAccounts("cid-1", "0004", null, null);
 
         ArgumentCaptor<Object> body = ArgumentCaptor.captor();
         verify(codefApiClient).post(eq(PATH), body.capture());
         assertThat(body.getValue()).isEqualTo(Map.of("connectedId", "cid-1", "organization", "0004"));
+    }
+
+    @Test
+    @DisplayName("우리은행처럼 출금계좌를 받은 기관은 조회에도 출금계좌번호·비밀번호를 보낸다")
+    void requestsAccountListWithWithdrawAccount() {
+        givenSuccess("{}");
+
+        client.fetchDemandDepositAccounts("cid-1", "0020", "1002123456789", "enc-pw");
+
+        ArgumentCaptor<Object> body = ArgumentCaptor.captor();
+        verify(codefApiClient).post(eq(PATH), body.capture());
+        assertThat(body.getValue()).isEqualTo(Map.of("connectedId", "cid-1", "organization", "0020",
+                "withdrawAccountNo", "1002123456789", "withdrawAccountPassword", "enc-pw"));
     }
 
     @Test
@@ -55,7 +68,7 @@ class CodefBankAccountClientTest {
                  "resAccountBalance": "546", "resAccountDeposit": "11"}}
                 """);
 
-        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0020");
+        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0020", null, null);
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.accounts()).containsExactly(new BankAccount("02004200000000", "입출금통장", 546L));
@@ -74,7 +87,7 @@ class CodefBankAccountClientTest {
                 ]}
                 """);
 
-        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004");
+        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004", null, null);
 
         assertThat(result.accounts()).extracting(BankAccount::accountNumber).containsExactly("111", "222");
     }
@@ -86,7 +99,7 @@ class CodefBankAccountClientTest {
                 {"resDepositTrust": [{"resAccount": "111", "resAccountName": "이름만", "resAccountBalance": "1"}]}
                 """);
 
-        assertThat(client.fetchDemandDepositAccounts("cid-1", "0004").accounts()).isEmpty();
+        assertThat(client.fetchDemandDepositAccounts("cid-1", "0004", null, null).accounts()).isEmpty();
     }
 
     @Test
@@ -99,7 +112,7 @@ class CodefBankAccountClientTest {
                  "resInsurance": [{"resAccount": "f4", "resAccountDeposit": "50"}]}
                 """);
 
-        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004");
+        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004", null, null);
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.accounts()).isEmpty();
@@ -118,7 +131,7 @@ class CodefBankAccountClientTest {
                 ]}
                 """);
 
-        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004");
+        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0004", null, null);
 
         assertThat(result.accounts()).extracting(BankAccount::balance)
                 .containsExactly(null, 1_250_000L, 1_250L, null, -300L);
@@ -130,7 +143,7 @@ class CodefBankAccountClientTest {
         when(codefApiClient.post(eq(PATH), any())).thenReturn(
                 new CodefResponse(new CodefResult("CF-02100", "조회 계좌로 등록된 계좌가 없습니다.", null, null), null));
 
-        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0011");
+        BankAccountsResult result = client.fetchDemandDepositAccounts("cid-1", "0011", null, null);
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.failureCode()).isEqualTo("CF-02100");

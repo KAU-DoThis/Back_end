@@ -41,7 +41,7 @@ class CodefBankTransactionClientTest {
     }
 
     private BankTransactionsResult fetch() {
-        return client.fetchTransactions("cid-1", "0004", "100-244-000123", START, END);
+        return client.fetchTransactions("cid-1", "0004", "100-244-000123", null, null, START, END);
     }
 
     @Test
@@ -56,6 +56,21 @@ class CodefBankTransactionClientTest {
         assertThat(body.getValue()).isEqualTo(Map.of(
                 "connectedId", "cid-1", "organization", "0004", "account", "100244000123",
                 "startDate", "20260728", "endDate", "20261028", "orderBy", "1", "inquiryType", "0"));
+    }
+
+    @Test
+    @DisplayName("출금계좌를 받아 둔 기관(우리은행)은 출금계좌번호·암호화된 비밀번호를 함께 보낸다")
+    void requestsWithWithdrawAccount() {
+        givenSuccess("{}");
+
+        client.fetchTransactions("cid-1", "0020", "1002-123-456789", "1002123456789", "enc-pw", START, END);
+
+        ArgumentCaptor<Object> body = ArgumentCaptor.captor();
+        verify(codefApiClient).post(eq(PATH), body.capture());
+        assertThat(body.getValue()).isEqualTo(Map.of(
+                "connectedId", "cid-1", "organization", "0020", "account", "1002123456789",
+                "startDate", "20260728", "endDate", "20261028", "orderBy", "1", "inquiryType", "0",
+                "withdrawAccountNo", "1002123456789", "withdrawAccountPassword", "enc-pw"));
     }
 
     @Test

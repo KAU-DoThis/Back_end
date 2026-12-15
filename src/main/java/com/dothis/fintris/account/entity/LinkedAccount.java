@@ -64,6 +64,16 @@ public class LinkedAccount extends BaseEntity {
     @Column(length = 4)
     private String accountNumberLast4; // 화면 표시용
 
+    // 우리은행은 거래내역을 조회할 때마다 출금계좌번호·비밀번호를 요구해 이 기관만 예외로 저장한다.
+    // 비밀번호는 원문이 아니라 CODEF 공개키로 암호화된 값(CODEF만 풀 수 있음)을 한 번 더 암호화한 것이다. 응답·로그에 노출하지 않는다
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(length = 512)
+    private String withdrawAccountNo;
+
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(length = 1024)
+    private String withdrawAccountPassword;
+
     private Long balance; // 카드는 null
 
     private LocalDateTime balanceUpdatedAt;
@@ -81,9 +91,12 @@ public class LinkedAccount extends BaseEntity {
 
     private LocalDateTime deletedAt;
 
+    // 연동을 끊으면 더는 조회하지 않으므로 출금계좌 정보도 지운다
     public void unlink(LocalDateTime now) {
         this.deletedAt = now;
         this.isActive = false;
+        this.withdrawAccountNo = null;
+        this.withdrawAccountPassword = null;
     }
 
     // 잔액을 모르면 기존 값을 둔다. 동기화에 성공했으면 이전의 만료·오류 상태는 풀린다

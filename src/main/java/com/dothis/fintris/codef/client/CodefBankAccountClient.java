@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,11 +21,37 @@ public class CodefBankAccountClient {
 
     private final CodefApiClient codefApiClient;
 
-    public BankAccountsResult fetchDemandDepositAccounts(String connectedId, String organization) {
-        CodefResponse response = codefApiClient.post(ACCOUNT_LIST_PATH,
-                Map.of("connectedId", connectedId, "organization", organization));
+    // 우리은행은 조회 때도 출금계좌번호·비밀번호를 요구하므로 있으면 함께 보낸다 (없으면 null)
+    public BankAccountsResult fetchDemandDepositAccounts(String connectedId, String organization,
+                                                         String withdrawAccountNo, String encryptedWithdrawAccountPassword) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("connectedId", connectedId);
+        body.put("organization", organization);
+        if (withdrawAccountNo != null) {
+            body.put("withdrawAccountNo", withdrawAccountNo);
+        }
+        if (encryptedWithdrawAccountPassword != null) {
+            body.put("withdrawAccountPassword", encryptedWithdrawAccountPassword);
+        }
+        CodefResponse response = codefApiClient.post(ACCOUNT_LIST_PATH, body);
+        return toResult(response, CodefTwoWay.from(ACCOUNT_LIST_PATH, body, response));
+    }
+
+    // 문자 인증번호를 붙여 보유계좌 조회를 이어 보낸다
+    public BankAccountsResult continueDemandDepositAccounts(CodefTwoWay twoWay, String smsAuthNo) {
+        CodefResponse response = codefApiClient.post(twoWay.path(), twoWay.continueBody(smsAuthNo));
+        return toResult(response, CodefTwoWay.from(twoWay.path(), twoWay.body(), response));
+    }
+
+    private BankAccountsResult toResult(CodefResponse response, CodefTwoWay twoWay) {
         if (!response.isSuccess()) {
-            return BankAccountsResult.failure(response.result().code(), response.result().message());
+            // 어떤 값이 빠졌는지 등 기관이 준 자세한 사유를 덧붙인다
+            String message = response.result().message();
+            String extra = response.result().extraMessage();
+            if (message != null && extra != null && !extra.isBlank()) {
+                message = message + " (" + extra + ")";
+            }
+            return BankAccountsResult.failure(response.result().code(), message, twoWay);
         }
 
         List<BankAccount> accounts = new ArrayList<>();
@@ -73,14 +100,20 @@ public class CodefBankAccountClient {
     public record BankAccount(String accountNumber, String accountName, Long balance) {
     }
 
-    public record BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage) {
+    // twoWay가 있으면 문자 인증번호를 받아 이어 보내야 한다
+    public record BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage,
+                                     CodefTwoWay twoWay) {
+
+        public BankAccountsResult(List<BankAccount> accounts, String failureCode, String failureMessage) {
+            this(accounts, failureCode, failureMessage, null);
+        }
 
         static BankAccountsResult success(List<BankAccount> accounts) {
             return new BankAccountsResult(accounts, null, null);
         }
 
-        static BankAccountsResult failure(String code, String message) {
-            return new BankAccountsResult(List.of(), code, message);
+        static BankAccountsResult failure(String code, String message, CodefTwoWay twoWay) {
+            return new BankAccountsResult(List.of(), code, message, twoWay);
         }
 
         public boolean isSuccess() {

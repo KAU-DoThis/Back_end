@@ -32,8 +32,19 @@ public record LinkedAccountCreateRequest(
             @NotBlank @Size(max = 1000) String encryptedPassword,
 
             @Schema(description = "생년월일 6자리(YYMMDD)", example = "980225")
-            @NotBlank @Pattern(regexp = "\\d{6}", message = "생년월일은 숫자 6자리여야 합니다.") String birthDate
+            @NotBlank @Pattern(regexp = "\\d{6}", message = "생년월일은 숫자 6자리여야 합니다.") String birthDate,
+
+            @Schema(description = "출금계좌번호(숫자만). 우리은행처럼 아이디 로그인에 요구하는 기관만 보낸다", example = "1002123456789")
+            @Pattern(regexp = "\\d{6,20}", message = "출금계좌번호는 숫자 6~20자리여야 합니다.") String withdrawAccountNo,
+
+            @Schema(description = "CODEF 공개키로 암호화한 출금계좌 비밀번호. withdrawAccountNo와 함께 보낸다")
+            @Size(max = 1000) String encryptedWithdrawAccountPassword
     ) {
+
+        public Item(String institutionCode, LinkedAccountType type, LinkLoginType loginType, String loginId,
+                    String encryptedPassword, String birthDate) {
+            this(institutionCode, type, loginType, loginId, encryptedPassword, birthDate, null, null);
+        }
 
         // 로그에 인증정보가 남지 않도록 막는다
         @Override

@@ -58,7 +58,7 @@ class CodefAccountClientTest {
     void createsWhenNoConnectedId() {
         givenResponse(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
 
-        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         Map<String, Object> body = capturedBody(CREATE_PATH);
         assertThat(body).doesNotContainKey("connectedId");
@@ -78,10 +78,33 @@ class CodefAccountClientTest {
     void sendsGivenEncryptedPasswordAsIs() {
         givenResponse(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
 
-        client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         Map<String, Object> body = capturedBody(CREATE_PATH);
         assertThat(firstAccount(body)).containsEntry("password", "ENCRYPTED");
+    }
+
+    @Test
+    @DisplayName("출금계좌번호·비밀번호를 받으면 같이 보내고, 없으면 싣지 않는다")
+    void sendsWithdrawAccountOnlyWhenGiven() {
+        givenResponse(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
+
+        client.register(null, "0020", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", "1002123456789", "ENC_PW");
+
+        assertThat(firstAccount(capturedBody(CREATE_PATH))).containsEntry("withdrawAccountNo", "1002123456789")
+                .containsEntry("withdrawAccountPassword", "ENC_PW");
+    }
+
+    @Test
+    @DisplayName("기관이 자세한 사유(extraMessage)를 주면 메시지에 덧붙인다")
+    void appendsExtraMessage() {
+        givenResponse(response("CF-04000", "일부 실패", """
+                {"errorList": [{"code": "CF-12401", "message": "로그인 파라미터가 누락되었습니다.", "extraMessage": "withdrawAccountNo"}]}
+                """));
+
+        CodefAccountResult result = client.register(null, "0020", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
+
+        assertThat(result.failureMessage()).isEqualTo("로그인 파라미터가 누락되었습니다. (withdrawAccountNo)");
     }
 
     @Test
@@ -89,7 +112,7 @@ class CodefAccountClientTest {
     void addsWhenConnectedIdExists() {
         givenResponse(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
 
-        client.register("cid-1", "0088", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        client.register("cid-1", "0088", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         Map<String, Object> body = capturedBody(ADD_PATH);
         assertThat(body).containsEntry("connectedId", "cid-1");
@@ -101,7 +124,7 @@ class CodefAccountClientTest {
     void addFallsBackToRequestedConnectedId() {
         givenResponse(response("CF-00000", "성공", "{\"successList\": [{\"code\": \"CF-00000\"}]}"));
 
-        CodefAccountResult result = client.register("cid-1", "0088", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        CodefAccountResult result = client.register("cid-1", "0088", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.connectedId()).isEqualTo("cid-1");
@@ -112,7 +135,7 @@ class CodefAccountClientTest {
     void cardUsesCardBusinessType() {
         givenResponse(response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
 
-        client.register(null, "0309", LinkedAccountType.CARD, "codef", "ENCRYPTED", "980225");
+        client.register(null, "0309", LinkedAccountType.CARD, "codef", "ENCRYPTED", "980225", null, null);
 
         assertThat(firstAccount(capturedBody(CREATE_PATH))).containsEntry("businessType", "CD");
     }
@@ -124,7 +147,7 @@ class CodefAccountClientTest {
                 {"errorList": [{"code": "CF-12801", "message": "비밀번호가 일치하지 않습니다."}]}
                 """));
 
-        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.failureCode()).isEqualTo("CF-12801");
@@ -136,11 +159,42 @@ class CodefAccountClientTest {
     void fallsBackToResultCodeWhenNoErrorList() {
         givenResponse(response("CF-03002", "추가 인증이 필요합니다.", null));
 
-        CodefAccountResult result = client.register(null, "0027", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        CodefAccountResult result = client.register(null, "0027", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.failureCode()).isEqualTo("CF-03002");
         assertThat(result.failureMessage()).isEqualTo("추가 인증이 필요합니다.");
+    }
+
+    @Test
+    @DisplayName("추가 인증을 요구하면 이어 보낼 정보를 돌려주고, 인증번호를 붙여 같은 경로로 다시 보낸다")
+    void continuesRegisterWithSmsAuthNo() {
+        when(codefApiClient.post(anyString(), any())).thenReturn(
+                response("CF-03002", "추가 인증이 필요합니다.", """
+                        {"continue2Way": true, "method": "smsAuthNo", "jobIndex": 0, "threadIndex": 1,
+                         "jti": "jti-1", "twoWayTimestamp": 1700000000000}
+                        """),
+                response("CF-00000", "성공", "{\"connectedId\": \"cid-1\"}"));
+
+        CodefAccountResult first = client.register(null, "0020", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
+        assertThat(first.isSuccess()).isFalse();
+        assertThat(first.failureCode()).isEqualTo("CF-03002");
+        assertThat(first.twoWay()).isNotNull();
+
+        CodefAccountResult second = client.continueRegister(first.twoWay(), "123456");
+
+        ArgumentCaptor<Object> body = ArgumentCaptor.captor();
+        verify(codefApiClient, org.mockito.Mockito.times(2))
+                .post(org.mockito.ArgumentMatchers.eq(CREATE_PATH), body.capture());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> continued = (Map<String, Object>) body.getAllValues().get(1);
+        assertThat(continued).containsEntry("is2Way", true).containsEntry("smsAuthNo", "123456")
+                .containsEntry("twoWayInfo", Map.of("jobIndex", 0, "threadIndex", 1, "jti", "jti-1",
+                        "twoWayTimestamp", 1700000000000L));
+        assertThat(firstAccount(continued)).containsEntry("password", "ENCRYPTED");
+        assertThat(second.isSuccess()).isTrue();
+        assertThat(second.connectedId()).isEqualTo("cid-1");
+        assertThat(second.twoWay()).isNull();
     }
 
     @Test
@@ -162,7 +216,7 @@ class CodefAccountClientTest {
     void successWithoutAnyConnectedIdIsFailure() {
         givenResponse(response("CF-00000", "성공", "{}"));
 
-        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225");
+        CodefAccountResult result = client.register(null, "0004", LinkedAccountType.BANK, "codef", "ENCRYPTED", "980225", null, null);
 
         assertThat(result.isSuccess()).isFalse();
     }
