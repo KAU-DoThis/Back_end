@@ -10,8 +10,9 @@ import org.springframework.http.HttpStatus;
 public enum AuthErrorCode implements BaseErrorCode {
     AUTH_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH_UNAUTHORIZED", "인증이 필요합니다."),
     AUTH_EMAIL_DUPLICATED(HttpStatus.CONFLICT, "AUTH_EMAIL_DUPLICATED", "이미 가입된 이메일입니다."),
-    AUTH_EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "AUTH_EMAIL_NOT_VERIFIED", "이메일 인증이 필요합니다. 인증 메일을 다시 보냈습니다."),
-    AUTH_VERIFY_TOKEN_EXPIRED(HttpStatus.BAD_REQUEST, "AUTH_VERIFY_TOKEN_EXPIRED", "인증 링크가 만료됐거나 올바르지 않습니다. 로그인하면 인증 메일을 다시 보냅니다."),
+    AUTH_EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "AUTH_EMAIL_NOT_VERIFIED", "이메일 인증이 필요합니다. 인증번호를 다시 보냈습니다."),
+    AUTH_VERIFY_CODE_INVALID(HttpStatus.BAD_REQUEST, "AUTH_VERIFY_CODE_INVALID", "인증번호가 올바르지 않습니다."),
+    AUTH_VERIFY_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "AUTH_VERIFY_CODE_EXPIRED", "인증번호가 만료됐거나 5번 틀렸습니다. 로그인하면 새 번호를 보냅니다."),
     AUTH_INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다."),
     AUTH_ACCOUNT_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "AUTH_ACCOUNT_LOCKED", "비밀번호를 5회 연속 틀려 10분간 로그인과 비밀번호 확인을 할 수 없습니다."),
     AUTH_INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_REFRESH_TOKEN", "유효하지 않은 리프레시 토큰입니다."),

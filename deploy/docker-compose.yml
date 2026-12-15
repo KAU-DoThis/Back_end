@@ -43,11 +43,12 @@ services:
       # 앱 푸시 (Expo). 토큰은 Expo 푸시 보안을 켰을 때만 넣는다. 주소는 비우면 안 되므로 기본값을 둔다
       EXPO_PUSH_URL: ${EXPO_PUSH_URL:-https://exp.host/--/api/v2/push/send}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
-      # 가입 인증 메일 (팀 Gmail + 앱 비밀번호). 비우면 메일 대신 인증 링크를 로그에 남긴다
+      # 가입 인증 메일 SMTP. 기본은 Gmail, Brevo면 HOST·FROM도 넣는다. USERNAME을 비우면 메일 대신 인증 링크를 로그에 남긴다
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_FROM: ${MAIL_FROM:-}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      # 메일 속 인증 링크. 휴대폰에서 열 수 있는 서버 공개 주소 + /api/v1/auth/verify-email
-      MAIL_VERIFY_URL: ${MAIL_VERIFY_URL:-http://localhost:8080/api/v1/auth/verify-email}
       # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
       DEV_TOOLS_ENABLED: ${DEV_TOOLS_ENABLED:-false}
     # 서버 자신(127.0.0.1)에서만 열린다. 외부 공개는 caddy가 맡는다.

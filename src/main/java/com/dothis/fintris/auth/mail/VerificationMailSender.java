@@ -7,7 +7,6 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.web.util.UriComponentsBuilder;
 
 // 사용자 저장이 확정된 뒤에만 보낸다. 메일이 실패해도 가입은 그대로 두고, 로그인할 때 다시 보낸다
 @Slf4j
@@ -15,39 +14,36 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class VerificationMailSender {
 
     private final JavaMailSender mailSender;
+    private final String username;
     private final String from;
-    private final String verifyUrl;
 
     public VerificationMailSender(
             JavaMailSender mailSender,
-            @Value("${spring.mail.username:}") String from,
-            @Value("${email-verification.verify-url}") String verifyUrl) {
+            @Value("${spring.mail.username:}") String username,
+            @Value("${email-verification.from}") String from) {
         this.mailSender = mailSender;
-        this.from = from;
-        this.verifyUrl = verifyUrl;
+        this.username = username;
+        this.from = from.isBlank() ? username : from; // compose가 빈 값을 넘길 수 있어 여기서 채운다
     }
 
     @TransactionalEventListener
     public void onRequested(VerificationMailRequested event) {
-        String link = UriComponentsBuilder.fromUriString(verifyUrl)
-                .queryParam("token", event.token())
-                .toUriString();
-        if (from.isBlank()) {
-            log.info("메일 계정이 없어 인증 링크를 로그로 남깁니다: {}", link);
+        if (username.isBlank()) {
+            log.info("메일 계정이 없어 인증번호를 로그로 남깁니다: {}", event.code());
             return;
         }
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(event.email());
-        message.setSubject("[FINTRIS] 이메일 인증을 완료해 주세요");
+        message.setSubject("[FINTRIS] 이메일 인증번호 " + event.code());
         message.setText("""
                 FINTRIS에 가입해 주셔서 고마워요.
-                아래 링크를 누르면 이메일 인증이 끝나요. 링크는 24시간 동안 쓸 수 있어요.
+                앱에 아래 인증번호 6자리를 입력하면 이메일 인증이 끝나요. 10분 동안 쓸 수 있어요.
 
                 %s
 
                 직접 가입하지 않았다면 이 메일은 무시해 주세요.
-                """.formatted(link));
+                """.formatted(event.code()));
         try {
             mailSender.send(message);
         } catch (MailException e) {

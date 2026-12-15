@@ -4,6 +4,7 @@ import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
 import com.dothis.fintris.auth.dto.EmailResponse;
+import com.dothis.fintris.auth.dto.EmailVerifyRequest;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
 import com.dothis.fintris.auth.dto.PasswordChangeRequest;
@@ -56,8 +57,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final ApplicationEventPublisher eventPublisher;
+    private final EmailVerificationCodeStore verificationCodeStore;
 
-    // 토큰은 주지 않고 인증 메일만 보낸다. 인증한 뒤 로그인해야 토큰을 받는다
+    // 토큰은 주지 않고 인증번호 메일만 보낸다. 인증한 뒤 로그인해야 토큰을 받는다
     @Transactional
     public EmailResponse signup(SignupRequest request) {
         String email = normalize(request.email());
@@ -73,17 +75,21 @@ public class AuthService {
         return new EmailResponse(email);
     }
 
-    // 링크가 만료됐으면 로그인을 시도해 메일을 다시 받는다. 이미 인증된 계정이어도 성공으로 처리한다
+    // 번호가 만료됐거나 5번 틀렸으면 로그인을 시도해 새 번호를 받는다
+    // 없는 이메일도 틀린 번호와 같은 응답을 줘서 가입 여부가 드러나지 않게 한다
     @Transactional
-    public EmailResponse verifyEmail(String token) {
-        Claims claims = jwtTokenProvider.parseOrNull(token);
-        if (claims == null || !jwtTokenProvider.isType(claims, JwtTokenProvider.TOKEN_TYPE_EMAIL_VERIFY)) {
-            throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_TOKEN_EXPIRED);
+    public EmailResponse verifyEmail(EmailVerifyRequest request) {
+        User user = userRepository.findByEmail(normalize(request.email()))
+                .filter(u -> u.getDeletedAt() == null && u.getAuthProvider() == AuthProvider.EMAIL)
+                .orElseThrow(() -> GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_INVALID));
+        if (user.isEmailVerified()) {
+            return new EmailResponse(user.getEmail());
         }
-        User user = userRepository.findById(jwtTokenProvider.getUserId(claims))
-                .filter(u -> u.getDeletedAt() == null)
-                .orElseThrow(() -> GeneralException.of(AuthErrorCode.AUTH_VERIFY_TOKEN_EXPIRED));
-        user.verifyEmail();
+        switch (verificationCodeStore.check(user.getId(), request.code(), LocalDateTime.now())) {
+            case MATCHED -> user.verifyEmail();
+            case WRONG -> throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_INVALID);
+            case EXPIRED -> throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_EXPIRED);
+        }
         return new EmailResponse(user.getEmail());
     }
 
@@ -103,7 +109,7 @@ public class AuthService {
             user.recordLoginFailure(now, MAX_LOGIN_FAILURES, LOCK_MINUTES);
             throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
         }
-        // 비밀번호가 맞을 때만 알려 준다. 인증 메일을 못 받았거나 링크가 만료된 경우를 위해 다시 보낸다
+        // 비밀번호가 맞을 때만 알려 준다. 메일을 못 받았거나 번호가 만료된 경우를 위해 새 번호를 보낸다
         if (!user.isEmailVerified()) {
             user.clearLoginFailures();
             requestVerificationMail(user);
@@ -116,7 +122,7 @@ public class AuthService {
     // 메일은 트랜잭션이 커밋된 뒤 VerificationMailSender가 보낸다
     private void requestVerificationMail(User user) {
         eventPublisher.publishEvent(new VerificationMailRequested(
-                user.getEmail(), jwtTokenProvider.createEmailVerifyToken(user.getId())));
+                user.getEmail(), verificationCodeStore.issue(user.getId(), LocalDateTime.now())));
     }
 
     // 카카오 API 호출 동안 DB 트랜잭션을 잡고 있지 않도록 트랜잭션 밖에서 조회한 뒤 저장만 트랜잭션으로 처리한다
