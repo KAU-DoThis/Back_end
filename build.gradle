@@ -41,6 +41,9 @@ dependencies {
 	//http client (카카오·CODEF API 호출)
 	implementation 'org.springframework.boot:spring-boot-starter-restclient'
 
+	//mail (가입 인증 메일)
+	implementation 'org.springframework.boot:spring-boot-starter-mail'
+
 	//swagger
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.0'
 

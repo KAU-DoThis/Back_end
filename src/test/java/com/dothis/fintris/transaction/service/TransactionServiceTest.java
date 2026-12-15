@@ -6,6 +6,7 @@ import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.block.entity.BlockTransfer;
+import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockTransferRepository;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.entity.CategoryType;
@@ -51,6 +52,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -76,6 +78,7 @@ class TransactionServiceTest {
     @Mock BlockReflector blockReflector;
     @Mock ContextQuestionRepository contextQuestionRepository;
     @Mock BlockTransferRepository blockTransferRepository;
+    @Mock PreConfirmBlockLabeler preConfirmBlockLabeler;
     @InjectMocks TransactionService service;
 
     private User user(Long id) {
@@ -206,12 +209,12 @@ class TransactionServiceTest {
         Transaction late = at(3L, LocalDateTime.of(2026, 10, 14, 20, 0));
         Transaction early = at(2L, LocalDateTime.of(2026, 10, 14, 9, 0));
         Transaction older = at(1L, LocalDateTime.of(2026, 10, 10, 12, 0));
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(588_000L, 30_000L, 1L, 2L));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS), isNull(), any()))
                 .thenReturn(new SliceImpl<>(List.of(late, early, older), PageRequest.of(0, 3), true));
         when(transactionRepository.sumByDay(USER_ID, LocalDateTime.of(2026, 10, 10, 0, 0),
-                LocalDateTime.of(2026, 10, 15, 0, 0), null, null, null))
+                LocalDateTime.of(2026, 10, 15, 0, 0), null, null, TransactionRepository.NO_IDS, null))
                 .thenReturn(List.of(new DayTotal(LocalDate.of(2026, 10, 14), 15_300L),
                         new DayTotal(LocalDate.of(2026, 10, 10), 30_800L)));
 
@@ -246,15 +249,15 @@ class TransactionServiceTest {
     @DisplayName("나눌 돈을 블록에 나눈 날은 배분 기록을 하루 한 항목으로 넣고, 거래가 없는 날도 보여 준다")
     void allocationItems() {
         Transaction older = at(1L, LocalDateTime.of(2026, 10, 10, 12, 0));
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS), isNull(), any()))
                 .thenReturn(new SliceImpl<>(List.of(older), PageRequest.of(0, 30), false));
         when(blockTransferRepository.findAllocations(USER_ID, OCT_1, NOV_1, null)).thenReturn(List.of(
                 allocation(1L, LocalDateTime.of(2026, 10, 1, 9, 0)),
                 allocation(2L, LocalDateTime.of(2026, 10, 1, 9, 0)),
                 allocation(2L, LocalDateTime.of(2026, 10, 1, 9, 5))));
-        when(transactionRepository.sumByDay(USER_ID, OCT_1, LocalDateTime.of(2026, 10, 11, 0, 0), null, null, null))
+        when(transactionRepository.sumByDay(USER_ID, OCT_1, LocalDateTime.of(2026, 10, 11, 0, 0), null, null, TransactionRepository.NO_IDS, null))
                 .thenReturn(List.of(new DayTotal(LocalDate.of(2026, 10, 10), 30_800L)));
 
         TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
@@ -276,11 +279,11 @@ class TransactionServiceTest {
     void allocationRangeOnNextPage() {
         Transaction last = at(5L, LocalDateTime.of(2026, 10, 14, 9, 0));
         Transaction mid = at(4L, LocalDateTime.of(2026, 10, 12, 9, 0));
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(),
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS), isNull(),
                 eq(PageRequest.of(1, 2)))).thenReturn(new SliceImpl<>(List.of(mid), PageRequest.of(1, 2), true));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(),
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS), isNull(),
                 eq(PageRequest.of(1, 1)))).thenReturn(new SliceImpl<>(List.of(last), PageRequest.of(1, 1), true));
 
         service.getTransactions(USER_ID, OCTOBER, null, null, TransactionListFilter.ALL, 1, 2);
@@ -292,9 +295,9 @@ class TransactionServiceTest {
     @Test
     @DisplayName("계좌나 확인 필요로 볼 때는 배분 기록을 넣지 않는다")
     void noAllocationWhenFiltered() {
-        when(transactionRepository.sumTotals(any(), any(), any(), any(), any()))
+        when(transactionRepository.sumTotals(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any()))
+        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 30), false));
 
         service.getTransactions(USER_ID, OCTOBER, null, null, TransactionListFilter.NEEDS_REVIEW, 0, 30);
@@ -309,9 +312,9 @@ class TransactionServiceTest {
         ContextQuestion question = ContextQuestion.builder().user(user(USER_ID)).transaction(transaction)
                 .type(QuestionType.UNKNOWN_ITEM).options(List.of("LIVING", "ETC")).build();
         ReflectionTestUtils.setField(question, "id", 55L);
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), isNull(), any()))
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS), isNull(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 20), false));
         when(contextQuestionRepository.findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
                 eq(USER_ID), eq(QuestionStatus.OPEN), any())).thenReturn(Optional.of(question));
@@ -328,12 +331,12 @@ class TransactionServiceTest {
     @DisplayName("filter는 목록과 날짜별 합계에만 걸고 요약에는 걸지 않는다")
     void filterAppliesToListOnly() {
         Transaction review = at(1L, LocalDateTime.of(2026, 10, 10, 12, 0));
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 1L));
-        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(),
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), isNull(), eq(TransactionRepository.NO_IDS),
                 eq(TransactionStatus.NEEDS_REVIEW), any()))
                 .thenReturn(new SliceImpl<>(List.of(review), PageRequest.of(0, 30), false));
-        when(transactionRepository.sumByDay(any(), any(), any(), any(), any(), eq(TransactionStatus.NEEDS_REVIEW)))
+        when(transactionRepository.sumByDay(any(), any(), any(), any(), any(), any(), eq(TransactionStatus.NEEDS_REVIEW)))
                 .thenReturn(List.of());
 
         TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
@@ -346,9 +349,9 @@ class TransactionServiceTest {
     @Test
     @DisplayName("거래가 없으면 날짜별 합계를 조회하지 않는다")
     void emptyPage() {
-        when(transactionRepository.sumTotals(any(), any(), any(), any(), any()))
+        when(transactionRepository.sumTotals(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new TransactionTotals(0L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any()))
+        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 30), false));
 
         TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
@@ -356,7 +359,7 @@ class TransactionServiceTest {
 
         assertThat(response.days()).isEmpty();
         assertThat(response.hasNext()).isFalse();
-        verify(transactionRepository, never()).sumByDay(any(), any(), any(), any(), any(), any());
+        verify(transactionRepository, never()).sumByDay(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -366,9 +369,9 @@ class TransactionServiceTest {
                 .type(LinkedAccountType.BANK).connectedId("cid-1").accountNumberLast4("5678").build();
         ReflectionTestUtils.setField(bank, "id", 3L);
         when(linkedAccountRepository.findById(3L)).thenReturn(Optional.of(bank));
-        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, 3L, null))
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, 3L, null, TransactionRepository.NO_IDS))
                 .thenReturn(new TransactionTotals(10_000L, 0L, 0L, 0L));
-        when(transactionRepository.findPage(any(), any(), any(), eq(3L), any(), any(), any()))
+        when(transactionRepository.findPage(any(), any(), any(), eq(3L), any(), any(), any(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 30), false));
 
         TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, 3L, null,
@@ -376,6 +379,30 @@ class TransactionServiceTest {
 
         assertThat(response.summary().account()).isEqualTo(new TransactionResponse.AccountItem(3L, "국민은행", "5678"));
         assertThat(response.summary().spent()).isEqualTo(10_000L);
+    }
+
+    @Test
+    @DisplayName("블록으로 거르면 확정 전 거래 중 그 블록으로 고른 거래도 넣고 블록 이름을 붙인다 (QA 22행)")
+    void byBlockIncludesBeforeConfirm() {
+        Block rent = Block.builder().user(user(USER_ID)).type(BlockType.FIXED).name("월세")
+                .startDate(LocalDate.of(2026, 10, 1)).displayOrder(2).build();
+        ReflectionTestUtils.setField(rent, "id", 2L);
+        Block living = Block.builder().user(user(USER_ID)).type(BlockType.SPENDING).name("생활비")
+                .startDate(LocalDate.of(2026, 10, 1)).displayOrder(1).build();
+        ReflectionTestUtils.setField(living, "id", 1L);
+        Transaction rentPaid = at(10L, LocalDateTime.of(2026, 10, 5, 9, 0));
+        when(preConfirmBlockLabeler.labels(USER_ID, OCT_1, NOV_1)).thenReturn(Map.of(10L, rent, 11L, living));
+        when(transactionRepository.sumTotals(USER_ID, OCT_1, NOV_1, null, 2L, List.of(10L)))
+                .thenReturn(new TransactionTotals(500_000L, 0L, 0L, 0L));
+        when(transactionRepository.findPage(eq(USER_ID), eq(OCT_1), eq(NOV_1), isNull(), eq(2L), eq(List.of(10L)),
+                isNull(), any())).thenReturn(new SliceImpl<>(List.of(rentPaid), PageRequest.of(0, 30), false));
+
+        TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, 2L,
+                TransactionListFilter.ALL, 0, 30);
+
+        assertThat(response.summary().spent()).isEqualTo(500_000L);
+        assertThat(response.days().getFirst().items().getFirst().transaction().block())
+                .isEqualTo(new TransactionResponse.BlockItem(2L, "월세"));
     }
 
     @Test
@@ -389,7 +416,7 @@ class TransactionServiceTest {
                 .isInstanceOf(GeneralException.class)
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(AccountErrorCode.ACCOUNT_FORBIDDEN);
-        verify(transactionRepository, never()).findPage(any(), any(), any(), any(), any(), any(), any());
+        verify(transactionRepository, never()).findPage(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

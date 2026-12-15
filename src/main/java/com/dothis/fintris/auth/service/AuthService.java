@@ -3,6 +3,8 @@ package com.dothis.fintris.auth.service;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.auth.client.KakaoApiClient;
 import com.dothis.fintris.auth.code.AuthErrorCode;
+import com.dothis.fintris.auth.dto.EmailResponse;
+import com.dothis.fintris.auth.dto.EmailVerifyRequest;
 import com.dothis.fintris.auth.dto.KakaoLoginResponse;
 import com.dothis.fintris.auth.dto.LoginRequest;
 import com.dothis.fintris.auth.dto.PasswordChangeRequest;
@@ -11,6 +13,7 @@ import com.dothis.fintris.auth.dto.TokenResponse;
 import com.dothis.fintris.auth.dto.WithdrawRequest;
 import com.dothis.fintris.auth.entity.RefreshToken;
 import com.dothis.fintris.auth.entity.SocialAccount;
+import com.dothis.fintris.auth.mail.VerificationMailRequested;
 import com.dothis.fintris.auth.repository.RefreshTokenRepository;
 import com.dothis.fintris.auth.repository.SocialAccountRepository;
 import com.dothis.fintris.global.exception.GeneralException;
@@ -23,6 +26,7 @@ import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,9 +56,12 @@ public class AuthService {
     private final ObjectProvider<AuthService> self; // 프록시를 거쳐 트랜잭션을 적용하기 위해 사용
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final ApplicationEventPublisher eventPublisher;
+    private final EmailVerificationCodeStore verificationCodeStore;
 
+    // 토큰은 주지 않고 인증번호 메일만 보낸다. 인증한 뒤 로그인해야 토큰을 받는다
     @Transactional
-    public TokenResponse signup(SignupRequest request) {
+    public EmailResponse signup(SignupRequest request) {
         String email = normalize(request.email());
         if (userRepository.findByEmail(email).isPresent()) {
             throw GeneralException.of(AuthErrorCode.AUTH_EMAIL_DUPLICATED);
@@ -64,8 +71,26 @@ public class AuthService {
                 .password(passwordEncoder.encode(request.password()))
                 .authProvider(AuthProvider.EMAIL)
                 .build());
-        user.recordLoginSuccess(LocalDateTime.now());
-        return issueTokens(user);
+        requestVerificationMail(user);
+        return new EmailResponse(email);
+    }
+
+    // 번호가 만료됐거나 5번 틀렸으면 로그인을 시도해 새 번호를 받는다
+    // 없는 이메일도 틀린 번호와 같은 응답을 줘서 가입 여부가 드러나지 않게 한다
+    @Transactional
+    public EmailResponse verifyEmail(EmailVerifyRequest request) {
+        User user = userRepository.findByEmail(normalize(request.email()))
+                .filter(u -> u.getDeletedAt() == null && u.getAuthProvider() == AuthProvider.EMAIL)
+                .orElseThrow(() -> GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_INVALID));
+        if (user.isEmailVerified()) {
+            return new EmailResponse(user.getEmail());
+        }
+        switch (verificationCodeStore.check(user.getId(), request.code(), LocalDateTime.now())) {
+            case MATCHED -> user.verifyEmail();
+            case WRONG -> throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_INVALID);
+            case EXPIRED -> throw GeneralException.of(AuthErrorCode.AUTH_VERIFY_CODE_EXPIRED);
+        }
+        return new EmailResponse(user.getEmail());
     }
 
     // 실패 횟수 기록이 예외로 롤백되지 않도록 GeneralException은 롤백에서 제외한다
@@ -84,8 +109,20 @@ public class AuthService {
             user.recordLoginFailure(now, MAX_LOGIN_FAILURES, LOCK_MINUTES);
             throw GeneralException.of(AuthErrorCode.AUTH_INVALID_CREDENTIALS);
         }
+        // 비밀번호가 맞을 때만 알려 준다. 메일을 못 받았거나 번호가 만료된 경우를 위해 새 번호를 보낸다
+        if (!user.isEmailVerified()) {
+            user.clearLoginFailures();
+            requestVerificationMail(user);
+            throw GeneralException.of(AuthErrorCode.AUTH_EMAIL_NOT_VERIFIED);
+        }
         user.recordLoginSuccess(now);
         return issueTokens(user);
+    }
+
+    // 메일은 트랜잭션이 커밋된 뒤 VerificationMailSender가 보낸다
+    private void requestVerificationMail(User user) {
+        eventPublisher.publishEvent(new VerificationMailRequested(
+                user.getEmail(), verificationCodeStore.issue(user.getId(), LocalDateTime.now())));
     }
 
     // 카카오 API 호출 동안 DB 트랜잭션을 잡고 있지 않도록 트랜잭션 밖에서 조회한 뒤 저장만 트랜잭션으로 처리한다
@@ -121,6 +158,7 @@ public class AuthService {
         User user = userRepository.save(User.builder()
                 .email(email)
                 .authProvider(AuthProvider.KAKAO)
+                .emailVerified(true) // 카카오가 확인한 이메일이다
                 .build());
         socialAccountRepository.save(SocialAccount.builder()
                 .user(user)

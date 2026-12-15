@@ -69,6 +69,10 @@ public class User extends BaseEntity {
         }
     }
 
+    public void verifyEmail() {
+        emailVerified = true;
+    }
+
     public void withdraw(LocalDateTime now) {
         deletedAt = now;
     }

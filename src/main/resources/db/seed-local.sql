@@ -10,8 +10,8 @@
 --    10/14 기준 남은 18일 → todayAvailable 52,700 (실행한 날짜에 따라 달라진다)
 -- =====================================================================
 
-INSERT INTO users (email, auth_provider, created_at, updated_at)
-VALUES ('demo@fintris.com', 'EMAIL', NOW(6), NOW(6));
+INSERT INTO users (email, auth_provider, email_verified, created_at, updated_at)
+VALUES ('demo@fintris.com', 'EMAIL', 1, NOW(6), NOW(6));
 SET @uid = LAST_INSERT_ID();
 
 INSERT INTO linked_accounts

@@ -3,6 +3,7 @@ package com.dothis.fintris.transaction.service;
 import com.dothis.fintris.account.code.AccountErrorCode;
 import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
+import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.block.entity.BlockTransfer;
 import com.dothis.fintris.block.repository.BlockTransferRepository;
 import com.dothis.fintris.category.entity.Category;
@@ -46,6 +47,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -72,6 +74,7 @@ public class TransactionService {
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
     private final DutchPayRecalculator dutchPayRecalculator;
     private final BlockTransferRepository blockTransferRepository;
+    private final PreConfirmBlockLabeler preConfirmBlockLabeler;
 
     public TransactionResponse getTransaction(Long userId, Long transactionId) {
         return withDutchPay(ownedTransaction(userId, transactionId));
@@ -146,21 +149,25 @@ public class TransactionService {
 
         AccountItem account = linkedAccountId == null ? null : AccountItem.from(ownedAccount(userId, linkedAccountId));
 
-        TransactionTotals totals = transactionRepository.sumTotals(userId, from, to, linkedAccountId, blockId);
+        // 블록 확정 전 거래도 블록 이름을 붙이고 블록 필터에 넣는다. 잔액·다른 화면 합계에는 넣지 않는다 (QA 22행)
+        Map<Long, Block> labels = preConfirmBlockLabeler.labels(userId, from, to);
+        Collection<Long> extraIds = labeledIds(labels, blockId);
+
+        TransactionTotals totals = transactionRepository.sumTotals(userId, from, to, linkedAccountId, blockId, extraIds);
         LocalDate periodEnd = target.equals(YearMonth.from(today)) ? today : target.atEndOfMonth();
         Summary summary = new Summary(new Period(target.atDay(1), periodEnd), totals.spent(),
                 totals.provisionalCount(), totals.income(), null, account);
         Counts counts = new Counts(totals.needsReviewCount(), totals.provisionalCount());
 
-        Slice<Transaction> slice = transactionRepository.findPage(userId, from, to, linkedAccountId, blockId, status,
-                PageRequest.of(page, size));
-        Map<LocalDate, List<Item>> itemsByDate = transactionItems(slice.getContent());
+        Slice<Transaction> slice = transactionRepository.findPage(userId, from, to, linkedAccountId, blockId, extraIds,
+                status, PageRequest.of(page, size));
+        Map<LocalDate, List<Item>> itemsByDate = transactionItems(slice.getContent(), labels);
         // 배분 기록은 앱 안에서만 나눈 돈이라 계좌·확인 필요 조건으로 볼 때는 넣지 않는다
         if (linkedAccountId == null && status == null) {
             addAllocations(userId, blockId, itemsByDate,
-                    allocationRange(userId, target, from, to, blockId, slice, page, size));
+                    allocationRange(userId, target, from, to, blockId, extraIds, slice, page, size));
         }
-        List<Day> days = toDays(userId, itemsByDate, linkedAccountId, blockId, status);
+        List<Day> days = toDays(userId, itemsByDate, linkedAccountId, blockId, extraIds, status);
 
         return new TransactionListResponse(summary, pendingQuestion(userId, today), counts, days, slice.hasNext());
     }
@@ -184,8 +191,19 @@ public class TransactionService {
         return account;
     }
 
+    // 블록 필터에 같이 넣을 확정 전 거래 id. 필터가 없거나 해당 거래가 없으면 NO_IDS
+    private static Collection<Long> labeledIds(Map<Long, Block> labels, Long blockId) {
+        if (blockId == null) {
+            return TransactionRepository.NO_IDS;
+        }
+        List<Long> ids = labels.entrySet().stream()
+                .filter(entry -> blockId.equals(entry.getValue().getId()))
+                .map(Map.Entry::getKey).toList();
+        return ids.isEmpty() ? TransactionRepository.NO_IDS : ids;
+    }
+
     // 페이지에 담긴 거래를 날짜별로 묶는다
-    private Map<LocalDate, List<Item>> transactionItems(List<Transaction> transactions) {
+    private Map<LocalDate, List<Item>> transactionItems(List<Transaction> transactions, Map<Long, Block> labels) {
         Map<LocalDate, List<Item>> itemsByDate = new LinkedHashMap<>();
         if (transactions.isEmpty()) {
             return itemsByDate;
@@ -195,7 +213,8 @@ public class TransactionService {
                 .collect(Collectors.toMap(link -> link.getTransaction().getId(), Function.identity()));
         for (Transaction transaction : transactions) {
             itemsByDate.computeIfAbsent(transaction.getOccurredAt().toLocalDate(), date -> new ArrayList<>())
-                    .add(Item.of(TransactionResponse.from(transaction, dutchPayLinks.get(transaction.getId()))));
+                    .add(Item.of(TransactionResponse.from(transaction, dutchPayLinks.get(transaction.getId()),
+                            transaction.getBlock() != null ? transaction.getBlock() : labels.get(transaction.getId()))));
         }
         return itemsByDate;
     }
@@ -203,14 +222,14 @@ public class TransactionService {
     // 배분 기록을 넣을 날짜 범위 (start 이상, end 이하). 같은 날이 두 페이지에 걸쳐도 한 페이지에만 넣도록
     // 이 페이지는 "앞 페이지 마지막 거래 날짜(첫 페이지는 달 끝)"부터 "이 페이지 마지막 거래 다음 날(마지막 페이지는 달 시작)"까지 맡는다
     private DateRange allocationRange(Long userId, YearMonth target, LocalDateTime from, LocalDateTime to, Long blockId,
-                                      Slice<Transaction> slice, int page, int size) {
+                                      Collection<Long> extraIds, Slice<Transaction> slice, int page, int size) {
         List<Transaction> transactions = slice.getContent();
         if (page > 0 && transactions.isEmpty()) {
             return null;
         }
         LocalDate end = target.atEndOfMonth();
         if (page > 0) {
-            List<Transaction> previous = transactionRepository.findPage(userId, from, to, null, blockId, null,
+            List<Transaction> previous = transactionRepository.findPage(userId, from, to, null, blockId, extraIds, null,
                     PageRequest.of(page * size - 1, 1)).getContent();
             if (previous.isEmpty()) {
                 return null;
@@ -244,13 +263,13 @@ public class TransactionService {
 
     // 최신 날짜부터. 합계는 페이지가 아니라 그날 전체 기준이다
     private List<Day> toDays(Long userId, Map<LocalDate, List<Item>> itemsByDate, Long linkedAccountId, Long blockId,
-                             TransactionStatus status) {
+                             Collection<Long> extraIds, TransactionStatus status) {
         if (itemsByDate.isEmpty()) {
             return List.of();
         }
         List<LocalDate> dates = itemsByDate.keySet().stream().sorted(Comparator.reverseOrder()).toList();
         Map<LocalDate, Long> totals = transactionRepository.sumByDay(userId, dates.getLast().atStartOfDay(),
-                        dates.getFirst().plusDays(1).atStartOfDay(), linkedAccountId, blockId, status).stream()
+                        dates.getFirst().plusDays(1).atStartOfDay(), linkedAccountId, blockId, extraIds, status).stream()
                 .collect(Collectors.toMap(DayTotal::date, DayTotal::total));
         return dates.stream()
                 .map(date -> new Day(date, totals.getOrDefault(date, 0L), itemsByDate.get(date)))

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,6 +25,9 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
 
     // 새 블록을 맨 뒤에 두기 위해 현재 가장 큰 display_order를 찾는다
     Optional<Block> findTopByUser_IdAndDeletedAtIsNullOrderByDisplayOrderDesc(Long userId);
+
+    // 기간이 끝났는데 다음 달로 안 넘어간 블록 (사용형 기간 넘기기)
+    List<Block> findAllByTypeAndDeletedAtIsNullAndDueDateBefore(BlockType type, LocalDate date);
 
     boolean existsByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(Long userId);
 

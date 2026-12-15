@@ -15,6 +15,19 @@ spring:
       hibernate:
         jdbc:
           time_zone: Asia/Seoul
+  # 가입 인증 메일 SMTP. 기본은 Gmail(앱 비밀번호), Brevo는 smtp-relay.brevo.com + SMTP 키
+  # MAIL_USERNAME이 비어 있으면 메일 대신 인증 링크를 로그에 남긴다 (로컬 개발용)
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 server:
   # Caddy(HTTPS) 뒤에서 X-Forwarded-Proto·Host를 읽어 https 주소를 만든다 (Swagger 서버 주소 등)
@@ -25,6 +38,10 @@ jwt:
   secret: ${JWT_SECRET}
   access-exp-ms: ${JWT_ACCESS_EXP_MS:3600000} # 1시간
   refresh-exp-ms: ${JWT_REFRESH_EXP_MS:1209600000} # 14일
+
+email-verification:
+  # 보내는 사람 주소. Gmail은 로그인 계정과 같아서 비워도 되고, Brevo는 Brevo에 등록한 발신 주소를 넣는다
+  from: ${MAIL_FROM:}
 
 kakao:
   user-info-uri: https://kapi.kakao.com/v2/user/me

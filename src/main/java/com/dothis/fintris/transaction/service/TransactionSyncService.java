@@ -4,6 +4,7 @@ import com.dothis.fintris.account.entity.LinkedAccount;
 import com.dothis.fintris.account.entity.LinkedAccountStatus;
 import com.dothis.fintris.account.entity.LinkedAccountType;
 import com.dothis.fintris.account.exception.AccountLinkRejectedException;
+import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.codef.client.CodefBankTransactionClient;
 import com.dothis.fintris.codef.client.CodefCardApprovalClient;
@@ -118,6 +119,10 @@ public class TransactionSyncService {
     private static String failureReason(RuntimeException e) {
         if (e instanceof AccountLinkRejectedException rejected) {
             return rejected.getInstitutionCode() + " " + rejected.getInstitutionMessage();
+        }
+        // CODEF 시간 초과·호출 실패를 구분할 수 있게 에러 코드를 남긴다
+        if (e instanceof GeneralException general) {
+            return general.getCode().getCode();
         }
         return e.getClass().getSimpleName();
     }
