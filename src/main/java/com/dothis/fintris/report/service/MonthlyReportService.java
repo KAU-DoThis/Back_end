@@ -385,8 +385,10 @@ public class MonthlyReportService {
         if (saving.confirmed() > 0) {
             text.append(" 절약 목표로 ").append(won(saving.confirmed())).append("원을 모았어요.");
         }
+        // 전체 지출이 줄었으면 늘어난 카테고리는 "대신", 그 밖(늘었거나 비교할 달이 없음)에는 "특히"로 잇는다 (QA)
+        String connector = spending.previousTotal() > 0 && diff < 0 ? " 대신 " : " 특히 ";
         changes.stream().filter(c -> c.change() > 0).findFirst().ifPresent(c ->
-                text.append(" 대신 ").append(c.name()).append(" 지출이 ").append(won(c.change()))
+                text.append(connector).append(c.name()).append(" 지출이 ").append(won(c.change()))
                         .append("원 늘었어요. 다음 달 절약 후보로 같이 볼까요?"));
         return new MonthlyReportResponse.Comment(text.toString(), "TEMPLATE");
     }

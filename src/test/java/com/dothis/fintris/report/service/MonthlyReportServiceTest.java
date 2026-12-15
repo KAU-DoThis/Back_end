@@ -351,4 +351,20 @@ class MonthlyReportServiceTest {
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(ReportErrorCode.REPORT_FUTURE_MONTH);
     }
+
+    @Test
+    @DisplayName("한 달 정리: 전체 지출이 늘었으면 늘어난 카테고리를 '특히', 줄었으면 '대신'으로 잇는다")
+    void commentConnector() {
+        MonthlyReportResponse.Saving noSaving = new MonthlyReportResponse.Saving(0, 0, 0, List.of());
+        List<MonthlyReportResponse.CategoryChange> delivery =
+                List.of(new MonthlyReportResponse.CategoryChange(5L, "배달/외식", 100_000, 246_900, 146_900));
+
+        String increased = MonthlyReportService.comment(java.time.YearMonth.of(2026, 11),
+                new MonthlyReportResponse.Spending(1_218_800, 1_000_000, 218_800, 22, List.of()), noSaving, delivery).text();
+        String decreased = MonthlyReportService.comment(java.time.YearMonth.of(2026, 11),
+                new MonthlyReportResponse.Spending(900_000, 1_000_000, -100_000, -10, List.of()), noSaving, delivery).text();
+
+        assertThat(increased).contains("지난달보다 218,800원 늘었어요. 특히 배달/외식 지출이 146,900원 늘었어요");
+        assertThat(decreased).contains("지난달보다 100,000원 줄었어요. 대신 배달/외식 지출이 146,900원 늘었어요");
+    }
 }
