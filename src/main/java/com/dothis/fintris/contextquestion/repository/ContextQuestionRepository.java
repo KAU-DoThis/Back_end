@@ -26,7 +26,16 @@ public interface ContextQuestionRepository extends JpaRepository<ContextQuestion
 
     boolean existsByTransaction_Id(Long transactionId);
 
-    // 아직 답할 수 있는(만든 지 7일 안 된) 질문 중 가장 최근 거래의 것
+    // 이 거래들 중 아직 답할 수 있는 질문이 있는 거래 ID (거래 목록의 확인 필요 선택지용)
+    @Query("""
+            select q.transaction.id from ContextQuestion q
+            where q.transaction.id in :transactionIds and q.status in :statuses and q.createdAt > :since
+            """)
+    List<Long> findAnswerableTransactionIds(@Param("transactionIds") Collection<Long> transactionIds,
+                                            @Param("statuses") Collection<QuestionStatus> statuses,
+                                            @Param("since") LocalDateTime since);
+
+    // 아직 답할 수 있는(만든 지 30일 안 된) 질문 중 가장 최근 거래의 것
     @EntityGraph(attributePaths = {"transaction"})
     Optional<ContextQuestion> findFirstByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
             Long userId, Collection<QuestionStatus> statuses, LocalDateTime since);

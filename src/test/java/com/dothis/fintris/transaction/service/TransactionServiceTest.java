@@ -343,6 +343,35 @@ class TransactionServiceTest {
     }
 
     @Test
+    @DisplayName("답할 질문이 없는 확인 필요 거래에만 선택지를 준다. 연동 거래는 KEEP만, 직접 입력은 DELETE도")
+    void reviewActionsWithoutQuestion() {
+        Transaction asked = transaction(user(USER_ID)).status(TransactionStatus.NEEDS_REVIEW)
+                .occurredAt(LocalDateTime.of(2026, 10, 12, 9, 0)).build();
+        ReflectionTestUtils.setField(asked, "id", 1L);
+        Transaction notAsked = transaction(user(USER_ID)).status(TransactionStatus.NEEDS_REVIEW)
+                .occurredAt(LocalDateTime.of(2026, 10, 11, 9, 0)).build();
+        ReflectionTestUtils.setField(notAsked, "id", 2L);
+        Transaction manual = transaction(user(USER_ID)).status(TransactionStatus.NEEDS_REVIEW)
+                .source(TransactionSource.MANUAL).occurredAt(LocalDateTime.of(2026, 10, 10, 9, 0)).build();
+        ReflectionTestUtils.setField(manual, "id", 3L);
+        Transaction confirmed = at(4L, LocalDateTime.of(2026, 10, 9, 9, 0));
+        when(transactionRepository.sumTotals(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new TransactionTotals(0L, 0L, 0L, 3L));
+        when(transactionRepository.findPage(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new SliceImpl<>(List.of(asked, notAsked, manual, confirmed), PageRequest.of(0, 30), false));
+        when(contextQuestionRepository.findAnswerableTransactionIds(eq(List.of(1L, 2L, 3L)), eq(QuestionStatus.OPEN), any()))
+                .thenReturn(List.of(1L));
+
+        TransactionListResponse response = service.getTransactions(USER_ID, OCTOBER, null, null,
+                TransactionListFilter.ALL, null, 0, 30);
+
+        assertThat(response.days()).flatExtracting(TransactionListResponse.Day::items)
+                .filteredOn(item -> item.transaction() != null)
+                .extracting(TransactionListResponse.Item::reviewActions)
+                .containsExactly(null, List.of("KEEP"), List.of("KEEP", "DELETE"), null);
+    }
+
+    @Test
     @DisplayName("filter는 목록과 날짜별 합계에만 걸고 요약에는 걸지 않는다")
     void filterAppliesToListOnly() {
         Transaction review = at(1L, LocalDateTime.of(2026, 10, 10, 12, 0));

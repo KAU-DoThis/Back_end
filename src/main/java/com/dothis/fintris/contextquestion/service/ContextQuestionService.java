@@ -47,7 +47,7 @@ public class ContextQuestionService {
     private final BlockReflector blockReflector;
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
 
-    // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 주고, 7일이 지나 답할 수 없는 질문은 뺀다
+    // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 주고, 30일이 지나 답할 수 없는 질문은 뺀다
     public List<ContextQuestionResponse> getQuestions(Long userId, QuestionStatus status) {
         List<ContextQuestion> questions = status == QuestionStatus.PENDING
                 ? contextQuestionRepository.findAllByUser_IdAndStatusInAndCreatedAtAfterOrderByTransaction_OccurredAtDesc(
