@@ -319,6 +319,7 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 | --- | --- | --- | --- |
 | 연동 가능 기관 목록 | 00-4 연동 | GET | `/institutions?type=BANK\|CARD` |
 | 계좌·카드 연동 | 00-4 연동 | POST | `/linked-accounts` |
+| 개발자 계좌로 체험하기 | 00-4 연동 | POST | `/linked-accounts/demo` |
 | 연동 목록 | 15 마이 · 연결된 계좌·카드 | GET | `/linked-accounts` |
 | 연동 해제 | 15 마이 | DELETE | `/linked-accounts/{linkedAccountId}` |
 | 수동 동기화 | 15 마이 · 새로 가져오기 | POST | `/linked-accounts/sync` |
@@ -355,6 +356,14 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 - 기관별 실패 코드: `LINK_INSTITUTION_AUTH_FAILED`, `ACCOUNT_ALREADY_LINKED`(이미 연동했거나 같은 요청에 중복), `ACCOUNT_INSTITUTION_NOT_SUPPORTED`, `ACCOUNT_NO_ELIGIBLE_ACCOUNT`(입출금 계좌·카드 없음), `ACCOUNT_ADDITIONAL_AUTH_UNSUPPORTED`(추가 인증 필요)
 - 한 곳도 연동하지 못하면 `201` 대신 첫 실패 사유로 에러 응답
 비고: 최근 3개월 거래 수집 → 분류 → **입금원 분석(정기/추가 입금)** → 초기 블록 구성안 준비. connectedId는 응답에 넣지 않는다.
+
+### 개발자 계좌로 체험하기 `POST /linked-accounts/demo`
+요청 본문 없음. 로그인한 사용자에게 개발자가 연동해 둔 실제 계좌를 연결하고, 거래내역은 백그라운드 동기화로 채운다(`GET /linked-accounts/sync-status`로 진행 확인).
+**Response body** `201` — `POST /linked-accounts`와 같은 형식, `failed`는 빈 배열
+- 서버 환경변수로 켜고 끈다: `DEMO_LINK_ENABLED=true`, `DEMO_LINK_SOURCE_ACCOUNT_ID`(빌려줄 계좌의 `linked_account_id`). 기본은 꺼짐.
+- 연결은 사용자마다 따로 저장되고 잔액·거래 동기화도 사용자마다 따로 돈다. CODEF 등록은 개발자 것을 같이 쓴다.
+- 체험으로 연결한 계좌는 해제·탈퇴해도 CODEF 등록을 지우지 않는다(다른 사용자의 체험이 끊기지 않게).
+에러: `DEMO_LINK_DISABLED`(`403`, 꺼져 있거나 빌려줄 계좌가 없음), `LINK_CONSENT_REQUIRED`(`403`), `ACCOUNT_ALREADY_LINKED`(`409`, 같은 기관이 이미 연동됨)
 
 ### 연동 목록 `GET /linked-accounts`
 `result: { "totalBalance": 4577000, "lastSyncedAt": "2026-10-14T09:00:00+09:00", "linkedAccounts": [ { "linkedAccountId": 3, "institutionName": "KB국민", "type": "BANK", "accountName": "입출금", "accountNumberLast4": "1234", "balance": 2687000, "isActive": true, "status": "ACTIVE", "lastSyncedAt": "..." } ] }`

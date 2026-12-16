@@ -645,4 +645,108 @@ class LinkedAccountServiceTest {
         assertThat(response.lastSyncedAt()).isNull();
         assertThat(response.linkedAccounts()).isEmpty();
     }
+
+    private LinkedAccount demoSource() {
+        User developer = User.builder().email("dev@example.com").authProvider(AuthProvider.EMAIL).build();
+        return LinkedAccount.builder().user(developer).institutionCode("0020").type(LinkedAccountType.BANK)
+                .connectedId("dev-cid").accountName("우리 입출금").accountNumber("1002123456789")
+                .accountNumberLast4("6789").withdrawAccountNo("1002123456789").withdrawAccountPassword("ENC_PW")
+                .balance(585_011L).build();
+    }
+
+    @Test
+    @DisplayName("체험 연동은 개발자 계좌를 체험 표시로 복사하고 CODEF는 부르지 않는다")
+    void linkDemoCopiesSourceAsDemo() {
+        givenUserAndExisting(List.of());
+        when(linkedAccountRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        LinkedAccountLinkResponse response = service.linkDemo(USER_ID, demoSource());
+
+        ArgumentCaptor<LinkedAccount> captor = ArgumentCaptor.captor();
+        verify(linkedAccountRepository).save(captor.capture());
+        LinkedAccount saved = captor.getValue();
+        assertThat(saved.getUser()).isSameAs(user);
+        assertThat(saved.isDemo()).isTrue();
+        assertThat(saved.getConnectedId()).isEqualTo("dev-cid");
+        assertThat(saved.getWithdrawAccountPassword()).isEqualTo("ENC_PW");
+        assertThat(saved.getLastSyncedAt()).isNull();
+        assertThat(response.linkedAccounts()).singleElement()
+                .satisfies(account -> assertThat(account.accountNumberLast4()).isEqualTo("6789"));
+        assertThat(response.failed()).isEmpty();
+        verifyNoInteractions(codefAccountClient);
+    }
+
+    @Test
+    @DisplayName("같은 기관이 이미 연동돼 있으면 체험 연동은 ACCOUNT_ALREADY_LINKED")
+    void linkDemoRejectsAlreadyLinked() {
+        givenUserAndExisting(List.of(existingAccount("0020", "cid-1")));
+
+        assertThatThrownBy(() -> service.linkDemo(USER_ID, demoSource()))
+                .isInstanceOf(GeneralException.class)
+                .extracting(e -> ((GeneralException) e).getCode())
+                .isEqualTo(AccountErrorCode.ACCOUNT_ALREADY_LINKED);
+        verify(linkedAccountRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("CODEF 동의가 없으면 체험 연동도 LINK_CONSENT_REQUIRED")
+    void linkDemoRequiresConsent() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        givenCodefConsent(false);
+
+        assertThatThrownBy(() -> service.linkDemo(USER_ID, demoSource()))
+                .isInstanceOf(GeneralException.class)
+                .extracting(e -> ((GeneralException) e).getCode())
+                .isEqualTo(AccountErrorCode.LINK_CONSENT_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("체험 연동만 있는 사용자가 실제 기관을 연동하면 개발자 connectedId를 쓰지 않고 새로 발급한다")
+    void linkIgnoresDemoConnectedId() {
+        LinkedAccount demo = LinkedAccount.builder().user(user).institutionCode("0020").type(LinkedAccountType.BANK)
+                .connectedId("dev-cid").isDemo(true).build();
+        givenUserAndExisting(List.of(demo));
+        when(codefAccountClient.register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString(), any(), any()))
+                .thenReturn(new CodefAccountResult("my-cid", null, null));
+        when(codefBankAccountClient.fetchDemandDepositAccounts("my-cid", KOOKMIN, null, null)).thenReturn(
+                new BankAccountsResult(List.of(new BankAccount("100244000123", "국민 입출금", 1_000L)), null, null));
+        givenSavedEcho();
+
+        service.link(USER_ID, request(KOOKMIN));
+
+        verify(codefAccountClient).register(isNull(), eq(KOOKMIN), any(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("체험 연동을 해제하면 CODEF 등록은 지우지 않고 이 사용자의 행만 해제한다")
+    void unlinkDemoKeepsCodefRegistration() {
+        LinkedAccount demo = ownedAccount(10L, "0020");
+        ReflectionTestUtils.setField(demo, "isDemo", true);
+        when(linkedAccountRepository.findByIdAndDeletedAtIsNull(10L)).thenReturn(Optional.of(demo));
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(USER_ID))
+                .thenReturn(List.of(demo));
+
+        service.unlink(USER_ID, 10L);
+
+        verify(codefAccountClient, never()).unregister(any(), any(), any());
+        assertThat(demo.getDeletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("탈퇴 때도 체험 연동은 CODEF에서 지우지 않는다")
+    void unlinkAllSkipsDemoRegistration() {
+        LinkedAccount demo = ownedAccount(10L, "0020");
+        ReflectionTestUtils.setField(demo, "isDemo", true);
+        LinkedAccount own = ownedAccount(11L, KOOKMIN);
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(USER_ID))
+                .thenReturn(List.of(demo, own));
+        when(codefAccountClient.unregister(anyString(), anyString(), any()))
+                .thenReturn(new CodefAccountResult("cid-1", null, null));
+
+        service.unlinkAll(USER_ID);
+
+        verify(codefAccountClient).unregister("cid-1", KOOKMIN, LinkedAccountType.BANK);
+        verify(codefAccountClient, never()).unregister(any(), eq("0020"), any());
+        assertThat(List.of(demo, own)).allMatch(account -> account.getDeletedAt() != null);
+    }
 }

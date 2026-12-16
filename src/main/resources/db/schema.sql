@@ -112,6 +112,7 @@ CREATE TABLE linked_accounts (
     balance               BIGINT       NULL COMMENT '카드는 NULL',
     balance_updated_at    DATETIME(6)  NULL,
     is_active             TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '미배분 잔액 계산 포함 여부',
+    is_demo               TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '개발자 계좌 체험으로 빌린 연동. 해제해도 CODEF 등록을 지우지 않는다',
     status                VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / EXPIRED / ERROR',
     last_synced_at        DATETIME(6)  NULL,
     deleted_at            DATETIME(6)  NULL,
