@@ -102,13 +102,15 @@ class ContextQuestionIssuerTest {
     }
 
     @Test
-    @DisplayName("7일이 지난 거래(첫 연동의 지난 거래 등)는 묻지 않는다")
-    void skipsOldTransaction() {
-        Transaction transaction = transaction(now().minusDays(8));
+    @DisplayName("하루가 지난 거래(첫 연동의 지난 거래 등)도 질문은 만들고 알림은 남기지 않는다")
+    void asksOldTransactionWithoutNotification() {
+        Transaction transaction = transaction(now().minusDays(20));
+        when(contextQuestionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(issuer.issue(transaction, "UNKNOWN_ITEM", OPTIONS)).isEqualTo(ContextQuestionIssuer.Outcome.SKIPPED);
+        assertThat(issuer.issue(transaction, "UNKNOWN_ITEM", OPTIONS)).isEqualTo(ContextQuestionIssuer.Outcome.ASKED);
 
-        verify(contextQuestionRepository, never()).save(any());
+        verify(contextQuestionRepository).save(any());
+        verify(notificationService, never()).notify(any(), any(), any(), any(), any());
     }
 
     @Test

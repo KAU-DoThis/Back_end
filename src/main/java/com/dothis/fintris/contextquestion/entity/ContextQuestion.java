@@ -34,8 +34,9 @@ import java.util.List;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ContextQuestion extends BaseEntity {
 
-    // 7일 동안 답하지 않으면 닫는다. 자동 분류값은 그대로 둔다 (기능명세서 F-15)
-    public static final int ANSWER_DAYS = 7;
+    // 30일 동안 답하지 않으면 닫는다. 자동 분류값은 그대로 둔다 (기능명세서 F-15)
+    // 첫 연동 때 지난 거래로 만든 질문도 천천히 답할 수 있게 7일에서 늘렸다
+    public static final int ANSWER_DAYS = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

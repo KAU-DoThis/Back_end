@@ -221,12 +221,36 @@ public class TransactionService {
         Map<Long, DutchPayTransaction> dutchPayLinks = dutchPayTransactionRepository
                 .findAllByTransaction_IdIn(transactions.stream().map(Transaction::getId).toList()).stream()
                 .collect(Collectors.toMap(link -> link.getTransaction().getId(), Function.identity()));
+        Set<Long> answerable = answerableQuestionIds(transactions);
         for (Transaction transaction : transactions) {
             itemsByDate.computeIfAbsent(transaction.getOccurredAt().toLocalDate(), date -> new ArrayList<>())
                     .add(Item.of(TransactionResponse.from(transaction, dutchPayLinks.get(transaction.getId()),
-                            transaction.getBlock() != null ? transaction.getBlock() : labels.get(transaction.getId()))));
+                            transaction.getBlock() != null ? transaction.getBlock() : labels.get(transaction.getId())),
+                            reviewActions(transaction, answerable)));
         }
         return itemsByDate;
+    }
+
+    // 확인 필요 거래 중 답할 수 있는 질문이 있는 거래 ID
+    private Set<Long> answerableQuestionIds(List<Transaction> transactions) {
+        List<Long> reviewIds = transactions.stream()
+                .filter(transaction -> transaction.getStatus() == TransactionStatus.NEEDS_REVIEW)
+                .map(Transaction::getId).toList();
+        if (reviewIds.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(contextQuestionRepository.findAnswerableTransactionIds(reviewIds, QuestionStatus.OPEN,
+                ContextQuestion.answerableSince(LocalDateTime.now())));
+    }
+
+    // 질문으로 답할 수 없는 확인 필요 거래는 앱에서 바로 처리하도록 선택지를 준다. 연동 거래는 지울 수 없어 KEEP만
+    private static List<String> reviewActions(Transaction transaction, Set<Long> answerable) {
+        if (transaction.getStatus() != TransactionStatus.NEEDS_REVIEW || answerable.contains(transaction.getId())) {
+            return null;
+        }
+        return transaction.getSource() == TransactionSource.CODEF
+                ? List.of(TransactionReviewRequest.Action.KEEP.name())
+                : List.of(TransactionReviewRequest.Action.KEEP.name(), TransactionReviewRequest.Action.DELETE.name());
     }
 
     // 배분 기록을 넣을 날짜 범위 (start 이상, end 이하). 같은 날이 두 페이지에 걸쳐도 한 페이지에만 넣도록
