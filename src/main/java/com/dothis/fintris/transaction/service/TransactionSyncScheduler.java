@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// 하루 3번(06·13·20시) 연동된 모든 사용자의 거래내역을 동기화한다. 서버 한 대 기준이라 중복 실행은 막지 않는다
+// 10시부터 자정(00시)까지 매시 정각, 하루 15번 연동된 모든 사용자의 거래내역을 동기화한다. 서버 한 대 기준이라 중복 실행은 막지 않는다
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -17,7 +17,7 @@ public class TransactionSyncScheduler {
     private final LinkedAccountRepository linkedAccountRepository;
     private final ManualSyncService manualSyncService;
 
-    @Scheduled(cron = "0 0 6,13,20 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "0 0 0,10-23 * * *", zone = "Asia/Seoul")
     public void syncAllUsers() {
         int failed = 0;
         for (Long userId : linkedAccountRepository.findUserIdsWithActive()) {
