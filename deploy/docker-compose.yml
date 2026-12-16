@@ -51,6 +51,8 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       # 개발 서버 테스트용 API(/dev/**). 실서비스 서버에서는 넣지 않는다
       DEV_TOOLS_ENABLED: ${DEV_TOOLS_ENABLED:-false}
+      DEMO_LINK_ENABLED: ${DEMO_LINK_ENABLED:-false}
+      DEMO_LINK_SOURCE_ACCOUNT_ID: ${DEMO_LINK_SOURCE_ACCOUNT_ID:-}
     # 서버 자신(127.0.0.1)에서만 열린다. 외부 공개는 caddy가 맡는다.
     # 도메인이 없을 때는 SSM 포트 포워딩으로 내 PC에서 Swagger를 본다.
     ports:

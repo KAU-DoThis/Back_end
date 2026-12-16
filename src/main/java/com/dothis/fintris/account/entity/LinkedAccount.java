@@ -82,6 +82,11 @@ public class LinkedAccount extends BaseEntity {
     @Column(nullable = false)
     private boolean isActive = true; // 미배분 잔액 계산 포함 여부
 
+    // 개발자 계좌 체험으로 빌린 연동. CODEF 등록은 개발자 것이라 해제·탈퇴해도 지우지 않는다
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean isDemo = false;
+
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
