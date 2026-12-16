@@ -74,14 +74,24 @@ class CheckCardDuplicateMatcherTest {
     }
 
     @Test
-    @DisplayName("이미 제외된 은행 출금이 쓴 카드 승인으로 다른 은행 출금을 또 빼지 않는다")
+    @DisplayName("이미 중복으로 표시된 은행 출금이 쓴 카드 승인으로 다른 은행 출금을 또 빼지 않는다")
     void doesNotReuseCardAlreadyMatched() {
-        Transaction alreadyExcluded = bank(at(7, 9, 30, 2), 4_500);
-        alreadyExcluded.excludeFromSpending();
+        Transaction alreadyMarked = bank(at(7, 9, 30, 2), 4_500);
+        alreadyMarked.markCheckCardDuplicate();
         Transaction another = bank(at(7, 9, 30, 30), 4_500);
 
-        assertThat(matcher.findBankDuplicates(List.of(card(at(7, 9, 30, 0), 4_500), alreadyExcluded, another)))
+        assertThat(matcher.findBankDuplicates(List.of(card(at(7, 9, 30, 0), 4_500), alreadyMarked, another)))
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("표시 없이 소비 제외만 된 은행 출금도 카드 승인과 짝이 맞으면 중복으로 고른다")
+    void picksExcludedButUnmarkedBank() {
+        Transaction excludedOnly = bank(at(7, 9, 30, 2), 4_500);
+        excludedOnly.excludeFromSpending();
+
+        assertThat(matcher.findBankDuplicates(List.of(card(at(7, 9, 30, 0), 4_500), excludedOnly)))
+                .containsExactly(excludedOnly);
     }
 
     @Test

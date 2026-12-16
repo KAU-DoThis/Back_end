@@ -146,6 +146,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
               and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
               and (:status is null or t.status = :status)
+              and t.checkCardDuplicate = false
             order by t.occurredAt desc, t.id desc
             """)
     Slice<Transaction> findPage(@Param("userId") Long userId,
@@ -154,11 +155,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                 @Param("extraIds") Collection<Long> extraIds,
                                 @Param("status") TransactionStatus status, Pageable pageable);
 
-    // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함)를 최신순으로, 개수를 정해 가져온다
+    // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함, 체크카드 중복 제외)를 최신순으로, 개수를 정해 가져온다
     @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
     @Query("""
             select t from Transaction t
             where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to
+              and t.checkCardDuplicate = false
             order by t.occurredAt desc, t.id desc
             """)
     List<Transaction> findRecentForCoach(@Param("userId") Long userId, @Param("from") LocalDateTime from,
@@ -184,6 +186,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             where t.user.id = :userId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
               and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
+              and t.checkCardDuplicate = false
             """)
     TransactionTotals sumTotals(@Param("userId") Long userId,
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,

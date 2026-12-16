@@ -34,16 +34,17 @@ public class CheckCardDuplicateMatcher {
         banks.sort(Comparator.comparing(Transaction::getOccurredAt));
 
         Set<Transaction> usedCards = new HashSet<>();
-        // 이전 동기화에서 이미 빠진 은행 출금이 쓴 카드 승인은 다시 쓰지 않는다
+        // 이전 동기화에서 이미 중복으로 표시한 은행 출금이 쓴 카드 승인은 다시 쓰지 않는다
         for (Transaction bank : banks) {
-            if (bank.isExcluded()) {
+            if (bank.isCheckCardDuplicate()) {
                 closestCard(bank, cards, usedCards).ifPresent(usedCards::add);
             }
         }
 
         List<Transaction> duplicates = new ArrayList<>();
+        // 다른 이유로 소비 제외된 출금도 카드 승인과 짝이 맞으면 중복으로 표시한다 (표시 전에 빠진 출금 포함)
         for (Transaction bank : banks) {
-            if (bank.isExcluded()) {
+            if (bank.isCheckCardDuplicate()) {
                 continue;
             }
             Optional<Transaction> card = isMidnight(bank)

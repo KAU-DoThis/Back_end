@@ -157,7 +157,7 @@ public class TransactionSyncService {
     void excludeCheckCardDuplicates(Long userId, LocalDate from) {
         List<Transaction> duplicates = checkCardDuplicateMatcher.findBankDuplicates(
                 transactionRepository.findOutgoingSince(userId, from.atStartOfDay()));
-        duplicates.forEach(Transaction::excludeFromSpending);
+        duplicates.forEach(Transaction::markCheckCardDuplicate);
         if (!duplicates.isEmpty()) {
             transactionRepository.saveAll(duplicates);
         }

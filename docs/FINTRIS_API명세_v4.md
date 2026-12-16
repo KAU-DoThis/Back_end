@@ -476,6 +476,7 @@ v3와 같다. 응답의 `todayRemaining`은 홈 `dailyGuide.todayRemaining`과 �
 - `nextExpectedIncome`은 입금원 분석 결과(5장 홈과 같은 값). 없으면 `null`
 - `pendingQuestion`은 가장 최근 미답변 맥락 질문 1개
 - `dayTotal`은 그날 쓴 돈(출금 합계)을 양수로 준다. 취소·소비 제외 거래는 빼고, 입금은 넣지 않는다
+- 체크카드 결제는 카드 승인과 은행 출금에 둘 다 찍힌다. 짝이 맞는 은행 쪽 출금은 목록·건수에서 빼고 카드 쪽 한 줄만 준다
 - `ALLOCATION` 항목: 그날 나눌 돈을 블록에 나눈 기록을 하루 한 항목으로 그날 거래 뒤에 넣는다(`blockCount` = 그날 나눠 받은 블록 수). 거래가 없는 날도 배분이 있으면 날짜가 생긴다(`dayTotal: 0`). 쓴 돈·`dayTotal`에는 넣지 않는다. `linkedAccountId`나 `filter`(확인 필요·임시)로 볼 때는 넣지 않고, `blockId`로 보면 그 블록으로 간 배분만 센다
 - 조건이 걸리는 범위: `days`와 `dayTotal`에는 `linkedAccountId`·`blockId`·`filter`가 모두 걸린다. `summary`와 `counts`에는 `linkedAccountId`·`blockId`만 걸리고 `filter`는 걸리지 않는다(확인 필요 탭에서도 상단 요약은 그대로)
 - 페이지는 거래 단위로 나눈다. 같은 날짜가 두 페이지에 걸칠 수 있으니 FE는 `date`가 같은 묶음을 이어 붙여 보여준다. `dayTotal`은 그 페이지에 담긴 거래가 아니라 그날 전체 기준이라 두 페이지에서 같은 값이 온다
