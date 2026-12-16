@@ -173,9 +173,11 @@ public class LinkedAccountService {
             throw GeneralException.of(AccountErrorCode.ACCOUNT_FORBIDDEN);
         }
 
+        // 체험 연동과 실제 연동은 CODEF 등록이 달라 서로의 행은 건드리지 않는다
         List<LinkedAccount> sameInstitution = linkedAccountRepository
                 .findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
                 .filter(account -> account.getInstitutionCode().equals(target.getInstitutionCode()))
+                .filter(account -> account.isDemo() == target.isDemo())
                 .toList();
 
         if (!target.isDemo()) {

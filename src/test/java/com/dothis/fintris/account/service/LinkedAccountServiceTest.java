@@ -733,6 +733,23 @@ class LinkedAccountServiceTest {
     }
 
     @Test
+    @DisplayName("같은 기관에 실제 연동이 같이 있어도 체험 연동 해제는 체험 행만 해제한다")
+    void unlinkDemoKeepsRealRows() {
+        LinkedAccount demo = ownedAccount(10L, "0020");
+        ReflectionTestUtils.setField(demo, "isDemo", true);
+        LinkedAccount real = ownedAccount(11L, "0020");
+        when(linkedAccountRepository.findByIdAndDeletedAtIsNull(10L)).thenReturn(Optional.of(demo));
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(USER_ID))
+                .thenReturn(List.of(demo, real));
+
+        service.unlink(USER_ID, 10L);
+
+        assertThat(demo.getDeletedAt()).isNotNull();
+        assertThat(real.getDeletedAt()).isNull();
+        verify(codefAccountClient, never()).unregister(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("탈퇴 때도 체험 연동은 CODEF에서 지우지 않는다")
     void unlinkAllSkipsDemoRegistration() {
         LinkedAccount demo = ownedAccount(10L, "0020");

@@ -76,6 +76,18 @@ class DemoLinkServiceTest {
     }
 
     @Test
+    @DisplayName("빌려줄 계좌가 카드면 쓰지 않는다")
+    void rejectsCardSource() {
+        properties.setEnabled(true);
+        properties.setSourceAccountId(SOURCE_ID);
+        LinkedAccount card = LinkedAccount.builder().institutionCode("0309").type(LinkedAccountType.CARD)
+                .connectedId("dev-cid").build();
+        when(linkedAccountRepository.findByIdAndDeletedAtIsNull(SOURCE_ID)).thenReturn(Optional.of(card));
+
+        assertDisabled();
+    }
+
+    @Test
     @DisplayName("빌려줄 계좌가 그 자체로 체험 연동이면 쓰지 않는다")
     void rejectsDemoSource() {
         properties.setEnabled(true);
