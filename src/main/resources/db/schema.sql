@@ -259,6 +259,7 @@ CREATE TABLE transactions (
     block_amount        BIGINT        NULL COMMENT '반영 블록에서 실제로 뺀 금액. 블록이 0에서 멈추면 거래 금액보다 작다. 되돌릴 때 이만큼만 돌려준다 (F-21)',
     fund_amount         BIGINT        NULL COMMENT '블록이 0에서 멈춰 모자란 금액 중 나눌 돈에서 뺀 금액. 되돌릴 때 나눌 돈(남은 돈)으로 돌려준다 (#59)',
     excluded            TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '소비 제외: 입금·카드대금·현금 인출·본인 계좌 이동(AI excluded 또는 BE 판정)',
+    check_card_duplicate TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '체크카드 결제의 은행 쪽 출금. 카드 승인과 같은 결제라 소비 제외하고 거래 목록에서 뺀다',
     is_canceled         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT 'resCancelYN=1 또는 KB 취소전표(음수). 부분취소는 amount에서 차감',
     saving_included     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '야근으로 답해 절약 후보에서 뺀 거래를 사용자가 다시 넣음 (F-02)',
     external_key        VARCHAR(255)  NULL COMMENT '[v5] CODEF 중복 판정 키. 카드=기관+승인번호+승인일시, 은행=계좌+거래일시+금액+적요 해시. 취소 건은 같은 키로 기존 행 갱신',

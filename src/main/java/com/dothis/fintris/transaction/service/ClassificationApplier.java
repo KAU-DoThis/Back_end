@@ -42,7 +42,8 @@ public class ClassificationApplier {
         transaction.classifyAuto(category(result.categoryCode(), categoryIds), result.confidence(),
                 "NEEDS_REVIEW".equals(result.status()) ? TransactionStatus.NEEDS_REVIEW : TransactionStatus.CONFIRMED,
                 result.excluded());
-        if (result.needsQuestion() && !result.excluded()) {
+        // 체크카드 중복은 목록에 안 보이므로 묻지 않는다 (같은 결제의 카드 쪽 거래로 묻는다)
+        if (result.needsQuestion() && !result.excluded() && !transaction.isCheckCardDuplicate()) {
             contextQuestionIssuer.issue(transaction, result.questionType(), result.questionOptions());
         }
 

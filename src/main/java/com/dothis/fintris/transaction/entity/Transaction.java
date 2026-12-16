@@ -98,6 +98,10 @@ public class Transaction extends BaseEntity {
     @Column(nullable = false)
     private boolean excluded; // 자기 계좌 간 이동 등 소비 집계 제외
 
+    // 체크카드 결제의 은행 쪽 출금. 카드 승인과 같은 결제라 거래 목록에서 뺀다
+    @Column(nullable = false)
+    private boolean checkCardDuplicate;
+
     @Column(nullable = false)
     private boolean isCanceled;
 
@@ -133,6 +137,12 @@ public class Transaction extends BaseEntity {
     // 체크카드 중복 등 쓴 돈으로 세지 않을 거래
     public void excludeFromSpending() {
         this.excluded = true;
+    }
+
+    // 체크카드 결제의 은행 쪽 출금: 쓴 돈에서 빼고 거래 목록에도 보이지 않게 한다
+    public void markCheckCardDuplicate() {
+        this.excluded = true;
+        this.checkCardDuplicate = true;
     }
 
     // 부분 취소로 남은 금액만 남긴다
