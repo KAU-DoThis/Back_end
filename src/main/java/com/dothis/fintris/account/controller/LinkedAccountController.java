@@ -1,8 +1,10 @@
 package com.dothis.fintris.account.controller;
 
+import com.dothis.fintris.account.dto.CodefPublicKeyResponse;
 import com.dothis.fintris.account.dto.LinkedAccountCreateRequest;
 import com.dothis.fintris.account.dto.LinkedAccountLinkResponse;
 import com.dothis.fintris.account.dto.LinkedAccountListResponse;
+import com.dothis.fintris.account.service.CodefPublicKeyService;
 import com.dothis.fintris.account.service.DemoLinkService;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.global.api.ApiResponse;
@@ -29,6 +31,17 @@ public class LinkedAccountController {
 
     private final LinkedAccountService linkedAccountService;
     private final DemoLinkService demoLinkService;
+    private final CodefPublicKeyService codefPublicKeyService;
+
+    @Operation(summary = "연동용 CODEF 공개키 조회",
+            description = """
+                    앱이 금융기관 비밀번호를 RSA(PKCS#1 v1.5)로 암호화해 encryptedPassword로 보낼 때 쓰는 공개키.
+                    PEM 머리글 없는 Base64 한 줄이다. 서버가 쓰는 CODEF 계정의 키라서 앱에 넣어 두지 말고 이 값을 쓴다
+                    """)
+    @GetMapping("/public-key")
+    public ApiResponse<CodefPublicKeyResponse> getPublicKey() {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, codefPublicKeyService.publicKey());
+    }
 
     @Operation(summary = "연동된 계좌 목록 조회", description = "해제된 계좌는 제외한다")
     @GetMapping
