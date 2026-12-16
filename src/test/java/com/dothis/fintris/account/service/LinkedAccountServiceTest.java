@@ -41,6 +41,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -646,46 +647,84 @@ class LinkedAccountServiceTest {
         assertThat(response.linkedAccounts()).isEmpty();
     }
 
+    private static final Long DEVELOPER_ID = 99L;
+
     private LinkedAccount demoSource() {
         User developer = User.builder().email("dev@example.com").authProvider(AuthProvider.EMAIL).build();
+        ReflectionTestUtils.setField(developer, "id", DEVELOPER_ID);
         return LinkedAccount.builder().user(developer).institutionCode("0020").type(LinkedAccountType.BANK)
                 .connectedId("dev-cid").accountName("우리 입출금").accountNumber("1002123456789")
                 .accountNumberLast4("6789").withdrawAccountNo("1002123456789").withdrawAccountPassword("ENC_PW")
-                .balance(585_011L).build();
+                .balance(585_011L).isActive(true).build();
+    }
+
+    private LinkedAccount developerCard(String connectedId, boolean demo) {
+        return LinkedAccount.builder().institutionCode("0309").type(LinkedAccountType.CARD)
+                .connectedId(connectedId).accountName("우리 체크").accountNumber("1234-****-****-0685")
+                .accountNumberLast4("0685").isActive(false).isDemo(demo).build();
+    }
+
+    // 개발자 계정에 원본 은행 계좌와 같은 CODEF 등록의 카드, 다른 등록·체험 행을 하나씩 둔다
+    private LinkedAccount givenDeveloperAccounts() {
+        LinkedAccount source = demoSource();
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(DEVELOPER_ID))
+                .thenReturn(List.of(source, developerCard("dev-cid", false), developerCard("other-cid", false),
+                        developerCard("dev-cid", true)));
+        return source;
     }
 
     @Test
-    @DisplayName("체험 연동은 개발자 계좌를 체험 표시로 복사하고 CODEF는 부르지 않는다")
+    @DisplayName("체험 연동은 같은 CODEF 등록의 개발자 은행 계좌·카드를 모두 체험 표시로 복사하고 CODEF는 부르지 않는다")
     void linkDemoCopiesSourceAsDemo() {
         givenUserAndExisting(List.of());
-        when(linkedAccountRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        LinkedAccount source = givenDeveloperAccounts();
+        when(linkedAccountRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        LinkedAccountLinkResponse response = service.linkDemo(USER_ID, demoSource());
+        LinkedAccountLinkResponse response = service.linkDemo(USER_ID, source);
 
-        ArgumentCaptor<LinkedAccount> captor = ArgumentCaptor.captor();
-        verify(linkedAccountRepository).save(captor.capture());
-        LinkedAccount saved = captor.getValue();
-        assertThat(saved.getUser()).isSameAs(user);
-        assertThat(saved.isDemo()).isTrue();
-        assertThat(saved.getConnectedId()).isEqualTo("dev-cid");
-        assertThat(saved.getWithdrawAccountPassword()).isEqualTo("ENC_PW");
-        assertThat(saved.getLastSyncedAt()).isNull();
-        assertThat(response.linkedAccounts()).singleElement()
-                .satisfies(account -> assertThat(account.accountNumberLast4()).isEqualTo("6789"));
+        ArgumentCaptor<List<LinkedAccount>> captor = ArgumentCaptor.captor();
+        verify(linkedAccountRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).hasSize(2).allSatisfy(saved -> {
+            assertThat(saved.getUser()).isSameAs(user);
+            assertThat(saved.isDemo()).isTrue();
+            assertThat(saved.getConnectedId()).isEqualTo("dev-cid");
+            assertThat(saved.getLastSyncedAt()).isNull();
+        });
+        LinkedAccount bank = captor.getValue().getFirst();
+        assertThat(bank.getWithdrawAccountPassword()).isEqualTo("ENC_PW");
+        assertThat(bank.isActive()).isTrue();
+        assertThat(captor.getValue().get(1).getType()).isEqualTo(LinkedAccountType.CARD);
+        assertThat(captor.getValue().get(1).isActive()).isFalse();
+        assertThat(response.linkedAccounts()).extracting(LinkedAccountResponse::accountNumberLast4)
+                .containsExactly("6789", "0685");
         assertThat(response.failed()).isEmpty();
         verifyNoInteractions(codefAccountClient);
     }
 
     @Test
-    @DisplayName("같은 기관이 이미 연동돼 있으면 체험 연동은 ACCOUNT_ALREADY_LINKED")
-    void linkDemoRejectsAlreadyLinked() {
-        givenUserAndExisting(List.of(existingAccount("0020", "cid-1")));
+    @DisplayName("이미 연동한 기관은 건너뛰고 나머지만 체험으로 연결한다")
+    void linkDemoSkipsLinkedInstitution() {
+        givenUserAndExisting(List.of(existingAccount("0309", "cid-1")));
+        LinkedAccount source = givenDeveloperAccounts();
+        when(linkedAccountRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThatThrownBy(() -> service.linkDemo(USER_ID, demoSource()))
+        LinkedAccountLinkResponse response = service.linkDemo(USER_ID, source);
+
+        assertThat(response.linkedAccounts()).extracting(LinkedAccountResponse::institutionCode)
+                .containsExactly("0020");
+    }
+
+    @Test
+    @DisplayName("개발자 기관이 모두 이미 연동돼 있으면 체험 연동은 ACCOUNT_ALREADY_LINKED")
+    void linkDemoRejectsAlreadyLinked() {
+        givenUserAndExisting(List.of(existingAccount("0020", "cid-1"), existingAccount("0309", "cid-1")));
+        LinkedAccount source = givenDeveloperAccounts();
+
+        assertThatThrownBy(() -> service.linkDemo(USER_ID, source))
                 .isInstanceOf(GeneralException.class)
                 .extracting(e -> ((GeneralException) e).getCode())
                 .isEqualTo(AccountErrorCode.ACCOUNT_ALREADY_LINKED);
-        verify(linkedAccountRepository, never()).save(any());
+        verify(linkedAccountRepository, never()).saveAll(anyList());
     }
 
     @Test

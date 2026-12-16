@@ -146,6 +146,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
               and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
               and (:status is null or t.status = :status)
+              and (:keyword is null or t.merchantOrPayee like concat('%', :keyword, '%') escape '\\')
               and t.checkCardDuplicate = false
             order by t.occurredAt desc, t.id desc
             """)
@@ -153,7 +154,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                 @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
                                 @Param("extraIds") Collection<Long> extraIds,
-                                @Param("status") TransactionStatus status, Pageable pageable);
+                                @Param("status") TransactionStatus status, @Param("keyword") String keyword,
+                                Pageable pageable);
 
     // 초불이 채팅에 보내는 거래. 거래 목록과 같은 범위(취소·소비 제외 포함, 체크카드 중복 제외)를 최신순으로, 개수를 정해 가져온다
     @EntityGraph(attributePaths = {"linkedAccount", "category", "block"})
@@ -258,16 +260,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
               and (:linkedAccountId is null or t.linkedAccount.id = :linkedAccountId)
               and (:blockId is null or t.block.id = :blockId or t.id in :extraIds)
               and (:status is null or t.status = :status)
+              and (:keyword is null or t.merchantOrPayee like concat('%', :keyword, '%') escape '\\')
             group by cast(t.occurredAt as LocalDate)
             """)
     List<DayTotal> sumByDay(@Param("userId") Long userId,
                             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                             @Param("linkedAccountId") Long linkedAccountId, @Param("blockId") Long blockId,
                             @Param("extraIds") Collection<Long> extraIds,
-                            @Param("status") TransactionStatus status);
+                            @Param("status") TransactionStatus status, @Param("keyword") String keyword);
 
     default List<DayTotal> sumByDay(Long userId, LocalDateTime from, LocalDateTime to,
                                     Long linkedAccountId, Long blockId, TransactionStatus status) {
-        return sumByDay(userId, from, to, linkedAccountId, blockId, NO_IDS, status);
+        return sumByDay(userId, from, to, linkedAccountId, blockId, NO_IDS, status, null);
     }
 }

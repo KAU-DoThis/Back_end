@@ -18,6 +18,7 @@ import com.dothis.fintris.block.dto.BlockUpdateRequest;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.service.BlockDetailService;
 import com.dothis.fintris.block.service.BlockProposalService;
+import com.dothis.fintris.block.service.BlockRedoService;
 import com.dothis.fintris.block.service.BlockResetService;
 import com.dothis.fintris.block.service.BlockService;
 import com.dothis.fintris.global.api.ApiResponse;
@@ -49,6 +50,7 @@ public class BlockController {
     private final BlockProposalService blockProposalService;
     private final BlockDetailService blockDetailService;
     private final BlockResetService blockResetService;
+    private final BlockRedoService blockRedoService;
 
     @Operation(summary = "블록 목록 조회", description = "display_order 순, 삭제된 블록 제외")
     @GetMapping
@@ -84,21 +86,34 @@ public class BlockController {
     }
 
     @Operation(summary = "초기 블록 구성안 (온보딩 3/3)",
-            description = "확정 전엔 아무것도 저장하지 않는다. 최근 3달 거래에서 찾은 고정지출과 남은 돈으로 만든 생활비 블록을 제안한다")
+            description = "확정 전엔 아무것도 저장하지 않는다. 최근 3달 거래에서 찾은 고정지출과 남은 돈으로 만든 생활비 블록을 제안한다. "
+                    + "redo=true(마이 '블록 구성 다시 하기')면 지금 블록·나눌 돈을 지운 뒤라고 보고 연동 잔액 전체로 제안한다")
     @GetMapping("/proposals")
-    public ApiResponse<BlockProposalResponse> getProposals(@AuthenticationPrincipal Long userId) {
-        return ApiResponse.onSuccess(GeneralSuccessCode.OK, blockProposalService.getProposals(userId));
+    public ApiResponse<BlockProposalResponse> getProposals(@AuthenticationPrincipal Long userId,
+                                                           @RequestParam(defaultValue = "false") boolean redo) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, blockProposalService.getProposals(userId, redo));
     }
 
     @Operation(summary = "초기 블록 구성 미리보기 (온보딩 3/3)",
             description = "04에서 금액을 고칠 때마다 보낸다. 확정 요청과 같은 모양 + 블록마다 proposalKey. 저장하지 않는다. "
                     + "요약(연동 잔액·나눈 돈·남는 돈, 넘치면 음수)과 블록별 하루 금액(사용형), "
-                    + "경고(기본 생활비가 최근 3달 평균보다 적으면)를 돌려준다")
+                    + "경고(기본 생활비가 최근 3달 평균보다 적으면)를 돌려준다. redo=true면 지금 블록·나눌 돈을 지운 뒤 기준으로 계산한다")
     @PostMapping("/proposals/preview")
     public ApiResponse<BlockProposalPreviewResponse> previewProposals(
             @AuthenticationPrincipal Long userId,
+            @RequestParam(defaultValue = "false") boolean redo,
             @RequestBody @Valid BlockProposalPreviewRequest request) {
-        return ApiResponse.onSuccess(GeneralSuccessCode.OK, blockProposalService.preview(userId, request));
+        return ApiResponse.onSuccess(GeneralSuccessCode.OK, blockProposalService.preview(userId, request, redo));
+    }
+
+    @Operation(summary = "블록 구성 다시 하기 (마이페이지)",
+            description = "초기화(POST /blocks/reset)와 확정(POST /blocks/proposals/confirm)을 한 번에 한다. 요청·응답은 확정과 같다. "
+                    + "확정이 실패하면(BLOCK_INSUFFICIENT_FUNDS 등) 초기화도 되돌려 지금 블록이 그대로 남는다")
+    @PostMapping("/redo")
+    public ApiResponse<BlockProposalConfirmResponse> redo(
+            @AuthenticationPrincipal Long userId,
+            @RequestBody @Valid BlockProposalConfirmRequest request) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, blockRedoService.redo(userId, request));
     }
 
     @Operation(summary = "초기 블록 확정 (온보딩 3/3)",

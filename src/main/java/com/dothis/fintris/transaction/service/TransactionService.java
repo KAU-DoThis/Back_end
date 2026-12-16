@@ -139,8 +139,10 @@ public class TransactionService {
     }
 
     // 요약·건수는 계좌·블록 조건만 따르고, filter(확인 필요·임시)는 목록과 날짜별 합계에만 건다
+    // keyword: 거래처(가맹점·받는 사람) 이름 검색. 목록과 날짜별 합계에만 걸고 요약·건수는 그대로 둔다
     public TransactionListResponse getTransactions(Long userId, YearMonth month, Long linkedAccountId, Long blockId,
-                                                   TransactionListFilter filter, int page, int size) {
+                                                   TransactionListFilter filter, String keyword, int page, int size) {
+        String like = likePattern(keyword);
         LocalDate today = LocalDate.now(KST);
         YearMonth target = month != null ? month : YearMonth.from(today);
         LocalDateTime from = target.atDay(1).atStartOfDay();
@@ -160,16 +162,24 @@ public class TransactionService {
         Counts counts = new Counts(totals.needsReviewCount(), totals.provisionalCount());
 
         Slice<Transaction> slice = transactionRepository.findPage(userId, from, to, linkedAccountId, blockId, extraIds,
-                status, PageRequest.of(page, size));
+                status, like, PageRequest.of(page, size));
         Map<LocalDate, List<Item>> itemsByDate = transactionItems(slice.getContent(), labels);
-        // 배분 기록은 앱 안에서만 나눈 돈이라 계좌·확인 필요 조건으로 볼 때는 넣지 않는다
-        if (linkedAccountId == null && status == null) {
+        // 배분 기록은 앱 안에서만 나눈 돈이라 계좌·확인 필요·검색 조건으로 볼 때는 넣지 않는다
+        if (linkedAccountId == null && status == null && like == null) {
             addAllocations(userId, blockId, itemsByDate,
                     allocationRange(userId, target, from, to, blockId, extraIds, slice, page, size));
         }
-        List<Day> days = toDays(userId, itemsByDate, linkedAccountId, blockId, extraIds, status);
+        List<Day> days = toDays(userId, itemsByDate, linkedAccountId, blockId, extraIds, status, like);
 
         return new TransactionListResponse(summary, pendingQuestion(userId, today), counts, days, slice.hasNext());
+    }
+
+    // 검색어 앞뒤 공백을 지우고 LIKE의 특수 문자(\\ % _)를 글자로 찾게 한다. 비어 있으면 검색하지 않는다
+    static String likePattern(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        return keyword.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private PendingQuestion pendingQuestion(Long userId, LocalDate today) {
@@ -230,7 +240,7 @@ public class TransactionService {
         LocalDate end = target.atEndOfMonth();
         if (page > 0) {
             List<Transaction> previous = transactionRepository.findPage(userId, from, to, null, blockId, extraIds, null,
-                    PageRequest.of(page * size - 1, 1)).getContent();
+                    null, PageRequest.of(page * size - 1, 1)).getContent();
             if (previous.isEmpty()) {
                 return null;
             }
@@ -263,13 +273,13 @@ public class TransactionService {
 
     // 최신 날짜부터. 합계는 페이지가 아니라 그날 전체 기준이다
     private List<Day> toDays(Long userId, Map<LocalDate, List<Item>> itemsByDate, Long linkedAccountId, Long blockId,
-                             Collection<Long> extraIds, TransactionStatus status) {
+                             Collection<Long> extraIds, TransactionStatus status, String like) {
         if (itemsByDate.isEmpty()) {
             return List.of();
         }
         List<LocalDate> dates = itemsByDate.keySet().stream().sorted(Comparator.reverseOrder()).toList();
         Map<LocalDate, Long> totals = transactionRepository.sumByDay(userId, dates.getLast().atStartOfDay(),
-                        dates.getFirst().plusDays(1).atStartOfDay(), linkedAccountId, blockId, extraIds, status).stream()
+                        dates.getFirst().plusDays(1).atStartOfDay(), linkedAccountId, blockId, extraIds, status, like).stream()
                 .collect(Collectors.toMap(DayTotal::date, DayTotal::total));
         return dates.stream()
                 .map(date -> new Day(date, totals.getOrDefault(date, 0L), itemsByDate.get(date)))
