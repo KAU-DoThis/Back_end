@@ -18,6 +18,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -44,7 +45,8 @@ public class TransactionController {
     private final ManualTransactionService manualTransactionService;
 
     @Operation(summary = "거래 목록 조회",
-            description = "월 단위로 최신순 날짜별 묶음을 돌려준다. month를 빼면 이번 달, size는 최대 100")
+            description = "월 단위로 최신순 날짜별 묶음을 돌려준다. month를 빼면 이번 달, size는 최대 100. "
+                    + "q를 주면 그 달 거래 중 거래처(가맹점·받는 사람) 이름에 q가 들어간 거래만 준다(요약·건수는 그대로)")
     @GetMapping
     public ApiResponse<TransactionListResponse> getTransactions(
             @AuthenticationPrincipal Long userId,
@@ -52,10 +54,11 @@ public class TransactionController {
             @RequestParam(required = false) Long linkedAccountId,
             @RequestParam(required = false) Long blockId,
             @RequestParam(defaultValue = "ALL") TransactionListFilter filter,
+            @Parameter(example = "스타벅스") @RequestParam(required = false) @Size(max = 50) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "30") int size) {
         return ApiResponse.onSuccess(GeneralSuccessCode.OK, transactionService.getTransactions(
-                userId, month, linkedAccountId, blockId, filter, Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE)));
+                userId, month, linkedAccountId, blockId, filter, q, Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE)));
     }
 
     @Operation(summary = "거래 상세 조회", description = "다른 사용자의 거래면 403")
