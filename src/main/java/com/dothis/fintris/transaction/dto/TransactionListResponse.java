@@ -62,14 +62,19 @@ public record TransactionListResponse(
     public record Item(
             @Schema(example = "TRANSACTION") ItemKind kind,
             @Schema(description = "kind가 TRANSACTION일 때") TransactionResponse transaction,
-            // TODO: 결제 알림 임시 거래(F-25)·빠른 입력(F-26)·확인 필요 처리가 붙으면 안내 문장과 선택지를 채운다
+            // TODO: 결제 알림 임시 거래(F-25)·빠른 입력(F-26)이 붙으면 안내 문장을 채운다
             @Schema(description = "거래 아래 안내 문장. 없으면 null") String notice,
-            @Schema(description = "확인 필요 거래의 선택지 (KEEP, DELETE). 없으면 null") List<String> reviewActions,
+            @Schema(description = "답할 질문이 없는 확인 필요 거래의 선택지. KEEP(맞아요)과, 직접 입력한 거래면 DELETE도. 질문이 있거나 확인 필요가 아니면 null")
+            List<String> reviewActions,
             @Schema(description = "kind가 ALLOCATION일 때") Allocation allocation
     ) {
 
         public static Item of(TransactionResponse transaction) {
-            return new Item(ItemKind.TRANSACTION, transaction, null, null, null);
+            return of(transaction, null);
+        }
+
+        public static Item of(TransactionResponse transaction, List<String> reviewActions) {
+            return new Item(ItemKind.TRANSACTION, transaction, null, reviewActions, null);
         }
 
         public static Item of(Allocation allocation) {

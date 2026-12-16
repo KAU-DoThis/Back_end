@@ -123,7 +123,7 @@ class NotificationServiceTest {
     }
 
     @Test
-    @DisplayName("질문 알림에는 답할 수 있는 마지막 시각(질문을 만든 지 7일)을 붙인다")
+    @DisplayName("질문 알림에는 답할 수 있는 마지막 시각(질문을 만든 지 30일)을 붙인다")
     void expiresAtOfQuestionNotification() {
         LocalDateTime created = LocalDateTime.of(2026, 10, 14, 9, 0);
         Notification asked = notification(301, NotificationType.CONTEXT_QUESTION, "무엇을 샀어요?", LocalDateTime.now());
@@ -139,7 +139,7 @@ class NotificationServiceTest {
         List<NotificationListResponse.Item> items =
                 service.getNotifications(USER_ID, NotificationCategory.ALL, 0, 20).groups().getFirst().items();
 
-        assertThat(items.get(0).expiresAt()).isEqualTo(created.plusDays(7));
+        assertThat(items.get(0).expiresAt()).isEqualTo(created.plusDays(ContextQuestion.ANSWER_DAYS));
         assertThat(items.get(1).expiresAt()).isNull();
     }
 

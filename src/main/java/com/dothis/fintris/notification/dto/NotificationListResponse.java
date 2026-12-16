@@ -37,7 +37,7 @@ public record NotificationListResponse(
             @Schema(description = "눌렀을 때 열 대상 ID. 블록 알림(BURN_RATE·FIXED_SHORTAGE·MONTH_END_SHORTAGE·GOAL_BEHIND·GOAL_ACHIEVED·GOAL_EXPIRED)은 blockId, "
                     + "CONTEXT_QUESTION은 questionId, SAVING_CONFIRMED·REGULAR_INCOME·EXTRA_INCOME은 waitingFundId, 없으면 null", example = "56") Long refId,
             @Schema(description = "블록 알림이면 그 블록의 색·상태·물 높이. 블록 알림이 아니거나 블록이 지워졌으면 null") NotificationBlock block,
-            @Schema(description = "질문 알림(CONTEXT_QUESTION)이면 답할 수 있는 마지막 시각(질문을 만든 지 7일). 아니면 null",
+            @Schema(description = "질문 알림(CONTEXT_QUESTION)이면 답할 수 있는 마지막 시각(질문을 만든 지 30일). 아니면 null",
                     example = "2026-10-21T09:00:00") LocalDateTime expiresAt,
             boolean read,
             @Schema(example = "2026-10-14T09:00:00") LocalDateTime createdAt
