@@ -138,16 +138,29 @@ public class LinkedAccountService {
         return new LinkOutcome(registered.connectedId(), saved);
     }
 
-    // 개발자 계좌를 이 사용자에게 연결한다. CODEF 등록은 개발자 것을 같이 쓰고, 거래는 동기화가 사용자마다 따로 가져온다
+    // 개발자 계좌를 이 사용자에게 연결한다. 같은 CODEF 등록에 묶인 개발자의 은행 계좌·카드를 모두 복사한다
+    // CODEF 등록은 개발자 것을 같이 쓰고, 거래는 동기화가 사용자마다 따로 가져온다. 이미 연동한 기관은 건너뛴다
     public LinkedAccountLinkResponse linkDemo(Long userId, LinkedAccount source) {
         User user = userWithCodefConsent(userId);
-        boolean alreadyLinked = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
-                .anyMatch(account -> account.getInstitutionCode().equals(source.getInstitutionCode()));
-        if (alreadyLinked) {
+        Set<String> linkedCodes = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
+                .map(LinkedAccount::getInstitutionCode)
+                .collect(Collectors.toSet());
+        List<LinkedAccount> copies = linkedAccountRepository
+                .findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(source.getUser().getId()).stream()
+                .filter(account -> !account.isDemo() && account.getConnectedId().equals(source.getConnectedId()))
+                .filter(account -> !linkedCodes.contains(account.getInstitutionCode()))
+                .map(account -> demoCopy(user, account))
+                .toList();
+        if (copies.isEmpty()) {
             throw GeneralException.of(AccountErrorCode.ACCOUNT_ALREADY_LINKED);
         }
 
-        LinkedAccount saved = linkedAccountRepository.save(LinkedAccount.builder()
+        List<LinkedAccount> saved = linkedAccountRepository.saveAll(copies);
+        return new LinkedAccountLinkResponse(saved.stream().map(LinkedAccountResponse::from).toList(), List.of());
+    }
+
+    private LinkedAccount demoCopy(User user, LinkedAccount source) {
+        return LinkedAccount.builder()
                 .user(user)
                 .institutionCode(source.getInstitutionCode())
                 .type(source.getType())
@@ -161,8 +174,7 @@ public class LinkedAccountService {
                 .balanceUpdatedAt(source.getBalanceUpdatedAt())
                 .isActive(source.isActive())
                 .isDemo(true)
-                .build());
-        return new LinkedAccountLinkResponse(List.of(LinkedAccountResponse.from(saved)), List.of());
+                .build();
     }
 
     // CODEF 등록을 먼저 지우고 성공하면 같은 기관의 계좌·카드를 모두 해제한다. 체험 연동은 개발자 등록이라 지우지 않는다
