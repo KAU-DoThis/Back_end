@@ -358,12 +358,13 @@ v3와 같다. 온보딩 1/3 단계(00-4)에서 은행·카드를 여러 곳 고�
 비고: 최근 3개월 거래 수집 → 분류 → **입금원 분석(정기/추가 입금)** → 초기 블록 구성안 준비. connectedId는 응답에 넣지 않는다.
 
 ### 개발자 계좌로 체험하기 `POST /linked-accounts/demo`
-요청 본문 없음. 로그인한 사용자에게 개발자가 연동해 둔 실제 계좌를 연결하고, 거래내역은 백그라운드 동기화로 채운다(`GET /linked-accounts/sync-status`로 진행 확인).
+요청 본문 없음. 로그인한 사용자에게 개발자가 연동해 둔 실제 은행 계좌·카드를 모두 연결하고, 거래내역은 백그라운드 동기화로 채운다(`GET /linked-accounts/sync-status`로 진행 확인).
 **Response body** `201` — `POST /linked-accounts`와 같은 형식, `failed`는 빈 배열
-- 서버 환경변수로 켜고 끈다: `DEMO_LINK_ENABLED=true`, `DEMO_LINK_SOURCE_ACCOUNT_ID`(빌려줄 계좌의 `linked_account_id`). 기본은 꺼짐.
+- 서버 환경변수로 켜고 끈다: `DEMO_LINK_ENABLED=true`, `DEMO_LINK_SOURCE_ACCOUNT_ID`(개발자 은행 계좌의 `linked_account_id`. 이 계좌와 같은 CODEF 등록의 개발자 은행 계좌·카드를 모두 빌려준다). 기본은 꺼짐.
+- 사용자가 이미 연동한 기관은 건너뛰고 나머지만 연결한다.
 - 연결은 사용자마다 따로 저장되고 잔액·거래 동기화도 사용자마다 따로 돈다. CODEF 등록은 개발자 것을 같이 쓴다.
 - 체험으로 연결한 계좌는 해제·탈퇴해도 CODEF 등록을 지우지 않는다(다른 사용자의 체험이 끊기지 않게).
-에러: `DEMO_LINK_DISABLED`(`403`, 꺼져 있거나 빌려줄 계좌가 없음), `LINK_CONSENT_REQUIRED`(`403`), `ACCOUNT_ALREADY_LINKED`(`409`, 같은 기관이 이미 연동됨)
+에러: `DEMO_LINK_DISABLED`(`403`, 꺼져 있거나 빌려줄 계좌가 없음), `LINK_CONSENT_REQUIRED`(`403`), `ACCOUNT_ALREADY_LINKED`(`409`, 빌려줄 기관이 모두 이미 연동됨)
 
 ### 연동 목록 `GET /linked-accounts`
 `result: { "totalBalance": 4577000, "lastSyncedAt": "2026-10-14T09:00:00+09:00", "linkedAccounts": [ { "linkedAccountId": 3, "institutionName": "KB국민", "type": "BANK", "accountName": "입출금", "accountNumberLast4": "1234", "balance": 2687000, "isActive": true, "status": "ACTIVE", "lastSyncedAt": "..." } ] }`
@@ -432,8 +433,9 @@ v3와 같다. 응답의 `todayRemaining`은 홈 `dailyGuide.todayRemaining`과 �
 **Request body** `{ "amount": 3000, "description": "붕어빵", "occurredDate": "2026-10-14", "categoryId": 3, "skipAtmTransactionId": null }`
 **Response body** `201` — 거래 객체(`source: MANUAL`, `status: CONFIRMED`) + `todayRemaining`
 
-### 거래 목록 `GET /transactions?month=2026-10&linkedAccountId=&blockId=&filter=ALL&page=0&size=30`
+### 거래 목록 `GET /transactions?month=2026-10&linkedAccountId=&blockId=&filter=ALL&q=&page=0&size=30`
 `filter`: `ALL` · `NEEDS_REVIEW`(확인 필요) · `PROVISIONAL`(임시)
+`q`: 검색어(최대 50자). 그 달 거래 중 거래처(가맹점·받는 사람) 이름에 `q`가 들어간 거래만 준다. 목록·`dayTotal`에만 걸고 `summary`·`counts`는 그대로다. 검색할 때는 블록 배분 기록을 넣지 않는다
 **Response body** `200`
 ```json
 {
@@ -544,6 +546,7 @@ v3와 같다. 확인 필요 처리 `action`: `KEEP`(유지) · `DELETE`(삭제, 
 | 블록 거래 목록 | 02 "생활비 거래 전체 보기" | GET | `/transactions?blockId=` (4장) |
 | 초기 블록 구성안 | 04 블록 구성 | GET | `/blocks/proposals` |
 | 초기 블록 확정 | 04 블록 구성 | POST | `/blocks/proposals/confirm` |
+| 블록 구성 다시 하기 (초기화+확정) | 마이 → 04 블록 구성 | POST | `/blocks/redo` |
 | 블록 생성 | 블록 추가 | POST | `/blocks` |
 | 블록 수정 (규칙·납부 조건·알림 포함) | 블록 상세 | PATCH | `/blocks/{blockId}` |
 | 블록 삭제 | 블록 상세 | DELETE | `/blocks/{blockId}` |
@@ -641,7 +644,8 @@ v3와 같다. 확인 필요 처리 `action`: `KEEP`(유지) · `DELETE`(삭제, 
 `result: { "items": [ { "date": "2026-10-01", "kind": "ALLOCATION", "title": "10월 블록 배분", "subTitle": "10월 1일 월급에서", "amount": 120000 } ], "hasNext": false }`
 `kind`: `ALLOCATION` · `TRANSFER_IN` · `TRANSFER_OUT` · `SAVING` · `PAYMENT` · `CREATED`
 
-### 초기 블록 구성안 `GET /blocks/proposals` (04, 온보딩 3/3)
+### 초기 블록 구성안 `GET /blocks/proposals?redo=false` (04, 온보딩 3/3)
+`redo=true`: 마이 '블록 구성 다시 하기'. 지금 블록·나눌 돈을 지운 뒤라고 보고 연동 잔액 전체로 제안한다(기본 생활비도 다시 제안). 미리보기 `POST /blocks/proposals/preview?redo=true`도 같은 기준으로 남는 돈을 계산한다
 **Response body** `200`
 ```json
 {
@@ -676,6 +680,10 @@ v3와 같다. 확인 필요 처리 `action`: `KEEP`(유지) · `DELETE`(삭제, 
 ```
 **Response body** `201` — `result: { "blocks": [ 블록 객체 ], "waitingFunds": [ 대기 자금 객체 (남은 금액, source: OTHER) ], "onboardingStep": "DONE" }`
 에러: `BLOCK_INSUFFICIENT_FUNDS` (블록 합계 > 연동 잔액)
+
+### 블록 구성 다시 하기 `POST /blocks/redo`
+초기화(`POST /blocks/reset`)와 확정(`POST /blocks/proposals/confirm`)을 한 트랜잭션으로 한다. 요청·응답·에러는 확정과 같다.
+확정이 실패하면(`BLOCK_INSUFFICIENT_FUNDS` 등) 초기화도 되돌려 지금 블록이 그대로 남는다. 구성안·미리보기는 `redo=true`로 받는다
 
 ### 블록 생성 `POST /blocks`
 **Request body** (목표형 예시)
