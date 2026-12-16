@@ -5,6 +5,7 @@ import com.dothis.fintris.account.dto.LinkedAccountCreateRequest;
 import com.dothis.fintris.account.dto.LinkedAccountLinkResponse;
 import com.dothis.fintris.account.dto.LinkedAccountListResponse;
 import com.dothis.fintris.account.service.CodefPublicKeyService;
+import com.dothis.fintris.account.service.DemoLinkService;
 import com.dothis.fintris.account.service.LinkedAccountService;
 import com.dothis.fintris.global.api.ApiResponse;
 import com.dothis.fintris.global.api.code.GeneralSuccessCode;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class LinkedAccountController {
 
     private final LinkedAccountService linkedAccountService;
+    private final DemoLinkService demoLinkService;
     private final CodefPublicKeyService codefPublicKeyService;
 
     @Operation(summary = "연동용 CODEF 공개키 조회",
@@ -62,5 +64,13 @@ public class LinkedAccountController {
             @AuthenticationPrincipal Long userId,
             @RequestBody @Valid LinkedAccountCreateRequest request) {
         return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, linkedAccountService.link(userId, request));
+    }
+
+    @Operation(summary = "개발자 계좌로 체험하기",
+            description = "서버에서 켜 둔 동안만 쓸 수 있다(DEMO_LINK_ENABLED). 개발자의 실제 계좌를 이 계정에 연결하고 "
+                    + "거래내역은 백그라운드 동기화로 채운다. 해제·탈퇴해도 개발자 쪽 연동은 끊기지 않는다")
+    @PostMapping("/demo")
+    public ApiResponse<LinkedAccountLinkResponse> linkDemo(@AuthenticationPrincipal Long userId) {
+        return ApiResponse.onSuccess(GeneralSuccessCode.CREATED, demoLinkService.link(userId));
     }
 }

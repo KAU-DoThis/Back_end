@@ -77,3 +77,8 @@ sync:
 # 개발 서버 테스트용 API(/dev/**). 실서비스에서는 켜지 않는다
 dev-tools:
   enabled: ${DEV_TOOLS_ENABLED:false}
+
+# 개발자 계좌 체험. 켜면 로그인한 사용자에게 source-account-id 계좌를 연결해 준다
+demo-link:
+  enabled: ${DEMO_LINK_ENABLED:false}
+  source-account-id: ${DEMO_LINK_SOURCE_ACCOUNT_ID:}

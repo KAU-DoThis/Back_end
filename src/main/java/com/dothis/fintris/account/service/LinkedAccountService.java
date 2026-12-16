@@ -60,21 +60,14 @@ public class LinkedAccountService {
     }
 
     public LinkedAccountLinkResponse link(Long userId, LinkedAccountCreateRequest request) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
-        // 동의는 바뀔 때마다 행이 쌓이므로 가장 최근 행으로 판단한다
-        boolean codefAgreed = consentRepository.findFirstByUser_IdAndItemOrderByIdDesc(userId, ConsentItem.CODEF)
-                .map(Consent::isAgreed)
-                .orElse(false);
-        if (!codefAgreed) {
-            throw GeneralException.of(AccountErrorCode.LINK_CONSENT_REQUIRED);
-        }
+        User user = userWithCodefConsent(userId);
 
         List<LinkedAccount> existing = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId);
         Set<String> linkedCodes = existing.stream().map(LinkedAccount::getInstitutionCode)
                 .collect(Collectors.toCollection(HashSet::new));
-        // connectedId는 사용자마다 하나이므로 이미 있으면 기관만 추가(add)한다
-        String connectedId = existing.isEmpty() ? null : existing.get(0).getConnectedId();
+        // connectedId는 사용자마다 하나이므로 이미 있으면 기관만 추가(add)한다. 체험으로 빌린 연동의 connectedId는 개발자 것이라 쓰지 않는다
+        String connectedId = existing.stream().filter(account -> !account.isDemo()).findFirst()
+                .map(LinkedAccount::getConnectedId).orElse(null);
 
         List<LinkedAccountResponse> linked = new ArrayList<>();
         List<FailedInstitution> failed = new ArrayList<>();
@@ -145,7 +138,34 @@ public class LinkedAccountService {
         return new LinkOutcome(registered.connectedId(), saved);
     }
 
-    // CODEF 등록을 먼저 지우고 성공하면 같은 기관의 계좌·카드를 모두 해제한다
+    // 개발자 계좌를 이 사용자에게 연결한다. CODEF 등록은 개발자 것을 같이 쓰고, 거래는 동기화가 사용자마다 따로 가져온다
+    public LinkedAccountLinkResponse linkDemo(Long userId, LinkedAccount source) {
+        User user = userWithCodefConsent(userId);
+        boolean alreadyLinked = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
+                .anyMatch(account -> account.getInstitutionCode().equals(source.getInstitutionCode()));
+        if (alreadyLinked) {
+            throw GeneralException.of(AccountErrorCode.ACCOUNT_ALREADY_LINKED);
+        }
+
+        LinkedAccount saved = linkedAccountRepository.save(LinkedAccount.builder()
+                .user(user)
+                .institutionCode(source.getInstitutionCode())
+                .type(source.getType())
+                .connectedId(source.getConnectedId())
+                .accountName(source.getAccountName())
+                .accountNumber(source.getAccountNumber())
+                .accountNumberLast4(source.getAccountNumberLast4())
+                .withdrawAccountNo(source.getWithdrawAccountNo())
+                .withdrawAccountPassword(source.getWithdrawAccountPassword())
+                .balance(source.getBalance())
+                .balanceUpdatedAt(source.getBalanceUpdatedAt())
+                .isActive(source.isActive())
+                .isDemo(true)
+                .build());
+        return new LinkedAccountLinkResponse(List.of(LinkedAccountResponse.from(saved)), List.of());
+    }
+
+    // CODEF 등록을 먼저 지우고 성공하면 같은 기관의 계좌·카드를 모두 해제한다. 체험 연동은 개발자 등록이라 지우지 않는다
     public void unlink(Long userId, Long linkedAccountId) {
         LinkedAccount target = linkedAccountRepository.findByIdAndDeletedAtIsNull(linkedAccountId)
                 .orElseThrow(() -> GeneralException.of(AccountErrorCode.ACCOUNT_NOT_FOUND));
@@ -153,15 +173,19 @@ public class LinkedAccountService {
             throw GeneralException.of(AccountErrorCode.ACCOUNT_FORBIDDEN);
         }
 
+        // 체험 연동과 실제 연동은 CODEF 등록이 달라 서로의 행은 건드리지 않는다
         List<LinkedAccount> sameInstitution = linkedAccountRepository
                 .findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
                 .filter(account -> account.getInstitutionCode().equals(target.getInstitutionCode()))
+                .filter(account -> account.isDemo() == target.isDemo())
                 .toList();
 
-        CodefAccountResult result = codefAccountClient.unregister(
-                target.getConnectedId(), target.getInstitutionCode(), target.getType());
-        if (!result.isSuccess()) {
-            throw toLinkException(result.failureCode(), result.failureMessage());
+        if (!target.isDemo()) {
+            CodefAccountResult result = codefAccountClient.unregister(
+                    target.getConnectedId(), target.getInstitutionCode(), target.getType());
+            if (!result.isSuccess()) {
+                throw toLinkException(result.failureCode(), result.failureMessage());
+            }
         }
 
         LocalDateTime now = LocalDateTime.now(KST);
@@ -170,9 +194,11 @@ public class LinkedAccountService {
     }
 
     // 탈퇴·CODEF 동의 철회 때 모든 연동을 끊는다. CODEF 해제에 실패해도 막지 않고 기관 코드만 로그로 남긴다
+    // 체험 연동은 개발자 등록이라 CODEF에서 지우지 않는다
     public void unlinkAll(Long userId) {
         List<LinkedAccount> accounts = linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(userId);
         accounts.stream()
+                .filter(account -> !account.isDemo())
                 .collect(Collectors.toMap(LinkedAccount::getInstitutionCode, account -> account, (a, b) -> a))
                 .values()
                 .forEach(account -> {
@@ -190,6 +216,19 @@ public class LinkedAccountService {
         LocalDateTime now = LocalDateTime.now(KST);
         accounts.forEach(account -> account.unlink(now));
         linkedAccountRepository.saveAll(accounts);
+    }
+
+    // 동의는 바뀔 때마다 행이 쌓이므로 가장 최근 행으로 판단한다
+    private User userWithCodefConsent(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> GeneralException.of(UserErrorCode.USER_NOT_FOUND));
+        boolean codefAgreed = consentRepository.findFirstByUser_IdAndItemOrderByIdDesc(userId, ConsentItem.CODEF)
+                .map(Consent::isAgreed)
+                .orElse(false);
+        if (!codefAgreed) {
+            throw GeneralException.of(AccountErrorCode.LINK_CONSENT_REQUIRED);
+        }
+        return user;
     }
 
     // 저장하지 못한 채 CODEF에만 남는 등록을 지운다. 실패해도 원래 오류를 유지하고 로그에는 기관 코드만 남긴다
