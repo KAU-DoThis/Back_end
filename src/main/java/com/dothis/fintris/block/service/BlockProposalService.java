@@ -69,8 +69,13 @@ public class BlockProposalService {
     // 구성안 조회: 최근 3달 거래에서 찾은 고정지출을 먼저 채우고, 남은 돈으로 기본 생활비 블록을 제안한다
     // TODO: reason은 AI 문장(실패 시 템플릿)으로 바꾼다
     public BlockProposalResponse getProposals(Long userId) {
+        return getProposals(userId, false);
+    }
+
+    // redo: 마이 '블록 구성 다시 하기'. 지금 블록·나눌 돈을 지운 뒤라고 보고 연동 잔액 전체로 제안한다
+    public BlockProposalResponse getProposals(Long userId, boolean redo) {
         long linked = linkedBalance(userId);
-        long available = Math.max(0, unassigned(userId, linked));
+        long available = redo ? linked : Math.max(0, unassigned(userId, linked));
 
         LocalDate today = LocalDate.now(KST);
         List<Transaction> outgoing = recentOutgoing(userId, today);
@@ -86,7 +91,7 @@ public class BlockProposalService {
             proposals.add(fixedProposal(i + 1, recurring.get(i), balance));
         }
         // 이미 기본 블록이 있으면 새로 제안하지 않는다
-        if (!blockRepository.existsByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(userId)) {
+        if (redo || !blockRepository.existsByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(userId)) {
             proposals.add(new BlockProposalResponse.Proposal(
                     "spending-default", BlockType.SPENDING, "생활비", "wallet", BlockColor.I, true,
                     left, new BlockRule(left, 1, null, null, null, null, null),
@@ -105,6 +110,11 @@ public class BlockProposalService {
     // 04에서 금액을 고칠 때마다 요약·하루 금액·경고를 다시 계산한다. 아무것도 저장하지 않는다
     // 경고는 기본 사용형 블록의 월 금액이 최근 3달 평균 지출보다 적을 때만 붙인다
     public BlockProposalPreviewResponse preview(Long userId, BlockProposalPreviewRequest request) {
+        return preview(userId, request, false);
+    }
+
+    // redo: 다시 하기 미리보기. 지금 블록·나눌 돈을 지운 뒤라고 보고 남는 돈을 계산한다
+    public BlockProposalPreviewResponse preview(Long userId, BlockProposalPreviewRequest request, boolean redo) {
         LocalDate today = LocalDate.now(KST);
         long linked = linkedBalance(userId);
         long allocated = request.blocks().stream().mapToLong(BlockProposalPreviewRequest.Item::balance).sum();
@@ -129,7 +139,8 @@ public class BlockProposalService {
                     return new BlockProposalPreviewResponse.Block(item.proposalKey(), dailyApprox(monthly, today), warning);
                 })
                 .toList();
-        return new BlockProposalPreviewResponse(linked, allocated, unassigned(userId, linked) - allocated, blocks);
+        return new BlockProposalPreviewResponse(linked, allocated,
+                (redo ? linked : unassigned(userId, linked)) - allocated, blocks);
     }
 
     // 연동 잔액 중 아직 블록·나눌 돈에 없는 돈 (처음 구성이면 연동 잔액 전체)

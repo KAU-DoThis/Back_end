@@ -119,6 +119,20 @@ class BlockProposalServiceTest {
     }
 
     @Test
+    void 다시_하기는_지금_블록을_지운_뒤라고_보고_연동_잔액_전체로_생활비를_제안한다() {
+        linkedBalance(2_000_000);
+        lenient().when(blockRepository.sumBalanceByUserId(USER_ID)).thenReturn(2_000_000L);
+        lenient().when(blockRepository.existsByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(USER_ID)).thenReturn(true);
+
+        BlockProposalResponse response = service.getProposals(USER_ID, true);
+
+        assertThat(response.proposals()).singleElement()
+                .satisfies(proposal -> assertThat(proposal.balance()).isEqualTo(2_000_000));
+        assertThat(response.summary().allocated()).isEqualTo(2_000_000);
+        assertThat(response.summary().unallocated()).isZero();
+    }
+
+    @Test
     void 월_평균_수입은_최근_3달_입금_합을_3으로_나눠_100원_내림한다() {
         linkedBalance(2_000_000);
         when(transactionRepository.sumIncomingSince(any(), any())).thenReturn(10_000_050L);
