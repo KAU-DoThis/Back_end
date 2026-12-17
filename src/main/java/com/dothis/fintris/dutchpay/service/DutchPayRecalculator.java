@@ -1,44 +1,27 @@
 package com.dothis.fintris.dutchpay.service;
 
-import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.dutchpay.entity.DutchPay;
 import com.dothis.fintris.dutchpay.entity.DutchPayTransaction;
 import com.dothis.fintris.dutchpay.repository.DutchPayRepository;
 import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.transaction.entity.Transaction;
 import com.dothis.fintris.transaction.entity.TransactionDirection;
-import com.dothis.fintris.waitingfund.entity.WaitingFund;
-import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
-import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
-import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
-// 더치페이의 내 몫을 지금 거래 상태에 맞게 다시 맞춘다 (N-06). 블록 잔액·나눌 돈은 바꾸지 않는다
-// 만들기·수정·해제, 그리고 묶인 거래의 블록·금액이 바뀔 때(카테고리 수정, 취소·부분취소, 삭제) 부른다
-// 호출하는 쪽의 트랜잭션 안에서 쓴다. 블록 잔액 충돌은 @Version으로 막는다
+// 더치페이의 내 몫을 지금 거래 상태에 맞게 다시 맞춘다 (N-06). 내 몫은 쓴 돈·들어온 돈 합계와 소비 분석에만 쓴다
+// 블록 잔액과 나눌 돈은 바꾸지 않는다. 예전 방식으로 블록·나눌 돈에 넣어 둔 돈도 건드리지 않는다
+// 만들기·수정·해제, 그리고 묶인 거래의 금액이 바뀔 때(카테고리 수정, 취소·부분취소, 삭제) 부른다
 @Component
 @RequiredArgsConstructor
 public class DutchPayRecalculator {
 
-    static final String BUFFER_LABEL = "더치페이 남은 돈";
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M월 d일");
-
     private final DutchPayRepository dutchPayRepository;
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
     private final DutchPayShareCalculator shareCalculator;
-    private final WaitingFundRepository waitingFundRepository;
-    private final WaitingFundLedger waitingFundLedger;
 
     // 묶인 거래면 그 더치페이 전체를 다시 계산한다
     public void recalculateFor(Transaction transaction) {
@@ -46,9 +29,7 @@ public class DutchPayRecalculator {
                 .ifPresent(link -> recalculate(dutchPayTransactionRepository.findAllByDutchPay_Id(link.getDutchPay().getId())));
     }
 
-    // 내 몫 합 = 사용자가 정한 값(없으면 결제 합 - 받은 돈)을 결제 금액 비율로 나눈다. 내 몫은 소비 합계·분석에만 쓴다
-    // 블록 잔액과 나눌 돈은 바꾸지 않는다. 받은 돈은 다른 입금처럼 추가 입금 나눌 돈으로 남는다
-    // 예전 방식으로 블록에 돌려놓은 돈·더치페이 남은 돈이 있으면 되돌린다. 취소된 거래는 0원으로 본다
+    // 내 몫 합 = 사용자가 정한 값(없으면 결제 합 - 받은 돈)을 결제 금액 비율로 나눈다. 취소된 거래는 0원으로 본다
     public void recalculate(List<DutchPayTransaction> links) {
         DutchPay dutchPay = links.getFirst().getDutchPay();
         // 금액이 같은 결제끼리 남는 1원이 조회 순서에 따라 옮겨 다니지 않게 거래 ID 순으로 둔다
@@ -60,20 +41,10 @@ public class DutchPayRecalculator {
                 .mapToLong(link -> effectiveAmount(link.getTransaction())).sum();
         long myShareTotal = myShareTotal(dutchPay.getMyShare(), paidTotal, receivedTotal);
         List<Long> shares = shareCalculator.myShares(paid, paidTotal - myShareTotal);
-
-        Map<Block, Long> deltas = new LinkedHashMap<>();
         for (int i = 0; i < payments.size(); i++) {
             DutchPayTransaction link = payments.get(i);
-            undo(link, deltas);
-            link.apply(shares.get(i), null, null);
+            link.apply(shares.get(i), link.getBlock(), link.getReturnedAmount());
         }
-        apply(deltas);
-        applyBuffer(dutchPay, 0, payments);
-        received(links).forEach(waitingFundLedger::reconcileIncome);
-    }
-
-    private static List<Transaction> received(List<DutchPayTransaction> links) {
-        return links.stream().filter(link -> !isPayment(link)).map(DutchPayTransaction::getTransaction).toList();
     }
 
     // 사용자가 정한 내 몫은 0 ~ 결제 합 안으로 맞춘다 (결제가 취소돼 줄어들 수 있다)
@@ -84,55 +55,15 @@ public class DutchPayRecalculator {
         return Math.clamp(chosen, 0, paidTotal);
     }
 
-    // 해제: 돌려놓은 돈과 나눌 돈에 넣은 돈을 되돌리고 묶음을 지운다
+    // 해제: 묶음을 지운다
     public void dissolve(DutchPay dutchPay, List<DutchPayTransaction> links) {
-        Map<Block, Long> deltas = new LinkedHashMap<>();
-        links.forEach(link -> undo(link, deltas));
-        apply(deltas);
-        applyBuffer(dutchPay, 0, List.of());
         dutchPayTransactionRepository.deleteAll(links);
         dutchPayRepository.delete(dutchPay);
-        // 묶음에서 풀린 받은 돈은 다시 추가 입금 나눌 돈으로 모은다
-        dutchPayTransactionRepository.flush();
-        received(links).forEach(waitingFundLedger::reconcileIncome);
     }
 
-    // 전에 넣은 금액과의 차이만 더하고 뺀다. 이미 블록으로 나눈 돈은 되돌릴 수 없어 0에서 멈춘다
-    private void applyBuffer(DutchPay dutchPay, long buffer, List<DutchPayTransaction> payments) {
-        long before = dutchPay.getBufferAmount() == null ? 0 : dutchPay.getBufferAmount();
-        WaitingFund fund = dutchPay.getWaitingFund();
-        long delta = buffer - before;
-        if (delta > 0 && fund == null) {
-            fund = waitingFundRepository.save(WaitingFund.builder()
-                    .user(dutchPay.getUser())
-                    .source(WaitingFundSource.OTHER)
-                    .label(BUFFER_LABEL)
-                    .description(description(payments))
-                    .amount(delta)
-                    .originalAmount(delta)
-                    .build());
-        } else if (delta > 0) {
-            fund.deposit(delta);
-        } else if (delta < 0 && fund != null) {
-            fund.withdraw(Math.min(fund.getAmount(), -delta), LocalDateTime.now(KST));
-        }
-        dutchPay.applyBuffer(fund, buffer);
-    }
-
-    // 예: "10월 13일 결제 더치페이"
-    private static String description(List<DutchPayTransaction> payments) {
-        return payments.isEmpty() ? null
-                : payments.getFirst().getTransaction().getOccurredAt().format(DAY) + " 결제 더치페이";
-    }
-
-    // 묶음에서 거래를 뺀다. 그 거래로 돌려놓은 돈을 되돌린 뒤 지운다. 남은 거래는 호출하는 쪽이 다시 계산한다
+    // 묶음에서 거래를 뺀다. 남은 거래는 호출하는 쪽이 다시 계산한다
     public void remove(List<DutchPayTransaction> links) {
-        Map<Block, Long> deltas = new HashMap<>();
-        links.forEach(link -> undo(link, deltas));
-        apply(deltas);
         dutchPayTransactionRepository.deleteAll(links);
-        dutchPayTransactionRepository.flush();
-        received(links).forEach(waitingFundLedger::reconcileIncome);
     }
 
     // 거래를 지우기 전에 부른다. 남은 결제가 없으면 더치페이를 해제하고, 있으면 남은 거래로 다시 계산한다
@@ -156,25 +87,5 @@ public class DutchPayRecalculator {
 
     private static long effectiveAmount(Transaction transaction) {
         return transaction.isCanceled() ? 0 : transaction.getAmount();
-    }
-
-    // 전에 돌려놓은 돈을 빼는 몫으로 모은다. 삭제된 블록은 남은 돈을 이미 나눌 돈으로 보냈으니 빼지 않는다
-    private static void undo(DutchPayTransaction link, Map<Block, Long> deltas) {
-        Block block = link.getBlock();
-        if (block != null && link.getReturnedAmount() != null && block.getDeletedAt() == null) {
-            deltas.merge(block, -link.getReturnedAmount(), Long::sum);
-        }
-        link.apply(link.getMyShare(), null, null);
-    }
-
-    // 블록마다 더하고 뺀 몫을 합쳐 한 번만 바꾼다. 빼는 쪽은 블록 반영(BlockReflector)과 같이 0에서 멈춘다
-    private static void apply(Map<Block, Long> deltas) {
-        deltas.forEach((block, delta) -> {
-            if (delta > 0) {
-                block.deposit(delta);
-            } else if (delta < 0) {
-                block.withdraw(Math.min(block.getBalance(), -delta));
-            }
-        });
     }
 }

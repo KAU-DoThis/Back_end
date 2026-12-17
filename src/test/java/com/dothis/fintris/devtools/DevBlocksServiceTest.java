@@ -1,15 +1,24 @@
 package com.dothis.fintris.devtools;
 
+import com.dothis.fintris.account.entity.LinkedAccount;
+import com.dothis.fintris.account.entity.LinkedAccountType;
+import com.dothis.fintris.account.repository.LinkedAccountRepository;
 import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.block.entity.BlockType;
 import com.dothis.fintris.block.repository.BlockRepository;
 import com.dothis.fintris.global.exception.GeneralException;
+import com.dothis.fintris.transaction.entity.Transaction;
+import com.dothis.fintris.transaction.entity.TransactionDirection;
+import com.dothis.fintris.transaction.entity.TransactionSource;
+import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.transaction.service.BlockReflectionService;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import com.dothis.fintris.user.entity.UserSetting;
 import com.dothis.fintris.user.repository.UserSettingRepository;
+import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
+import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +56,9 @@ class DevBlocksServiceTest {
     @Mock TransactionRepository transactionRepository;
     @Mock BlockReflectionService blockReflectionService;
     @Mock TransactionTemplate transactionTemplate;
+    @Mock LinkedAccountRepository linkedAccountRepository;
+    @Mock WaitingFundRepository waitingFundRepository;
+    @Mock WaitingFundLedger waitingFundLedger;
     @InjectMocks DevBlocksService service;
 
     @BeforeEach
@@ -75,7 +87,39 @@ class DevBlocksServiceTest {
         DevBlocksConfirmedAtResponse response = service.moveBlocksConfirmedAt(USER_ID, NOV_1);
 
         assertThat(setting.getBlocksConfirmedAt()).isEqualTo(NOV_1);
-        assertThat(response).isEqualTo(new DevBlocksConfirmedAtResponse(NOV_1, 2, 0));
+        assertThat(response).isEqualTo(new DevBlocksConfirmedAtResponse(NOV_1, 2, 0, 0));
+    }
+
+    private Transaction income(long id, LocalDateTime occurredAt) {
+        Transaction transaction = Transaction.builder().occurredAt(occurredAt).amount(50_000L)
+                .direction(TransactionDirection.IN).source(TransactionSource.CODEF).status(TransactionStatus.CONFIRMED).build();
+        ReflectionTestUtils.setField(transaction, "id", id);
+        return transaction;
+    }
+
+    @Test
+    @DisplayName("앞당긴 기간의 입금은 이미 잔액에 들어간 것으로 표시하고, 실제 잔액과 차이만큼 기본 블록을 맞춘다")
+    void moveEarlierFitsBalance() {
+        when(userSettingRepository.findByUser_Id(USER_ID)).thenReturn(Optional.of(confirmedSetting()));
+        Transaction moved = income(20L, LocalDateTime.of(2026, 11, 5, 9, 0));
+        Transaction later = income(21L, LocalDateTime.of(2026, 11, 12, 9, 0));
+        when(transactionRepository.findIncomingIdsSince(USER_ID, NOV_1)).thenReturn(List.of(20L, 21L));
+        when(transactionRepository.findAllById(List.of(20L, 21L))).thenReturn(List.of(moved, later));
+        when(linkedAccountRepository.findAllByUser_IdAndDeletedAtIsNullOrderByCreatedAtAsc(USER_ID)).thenReturn(List.of(
+                LinkedAccount.builder().type(LinkedAccountType.BANK).balance(575_678L).build(),
+                LinkedAccount.builder().type(LinkedAccountType.CARD).build()));
+        when(blockRepository.sumBalanceByUserId(USER_ID)).thenReturn(330_009L);
+        when(waitingFundRepository.sumAmountByUserId(USER_ID)).thenReturn(320_858L);
+        Block living = Block.builder().type(BlockType.SPENDING).name("생활비").balance(100_000L).isDefault(true)
+                .displayOrder(1).build();
+        when(blockRepository.findFirstByUser_IdAndIsDefaultTrueAndDeletedAtIsNull(USER_ID)).thenReturn(Optional.of(living));
+
+        DevBlocksConfirmedAtResponse response = service.moveBlocksConfirmedAt(USER_ID, NOV_1);
+
+        verify(waitingFundLedger).markCounted(moved, NOV_1);
+        verify(waitingFundLedger, never()).markCounted(later, NOV_1);
+        assertThat(response.defaultBlockAdjusted()).isEqualTo(-75_189L);
+        assertThat(living.getBalance()).isEqualTo(24_811L);
     }
 
     @Test
