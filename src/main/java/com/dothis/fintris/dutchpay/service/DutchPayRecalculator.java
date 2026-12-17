@@ -60,6 +60,11 @@ public class DutchPayRecalculator {
         long receivedTotal = links.stream().filter(link -> !isPayment(link))
                 .mapToLong(link -> effectiveAmount(link.getTransaction())).sum();
         long myShareTotal = myShareTotal(dutchPay.getMyShare(), paidTotal, receivedTotal);
+        // 블록 확정 전에 받은 돈은 확정 때 이미 블록에 나눠 들어가 있어, 블록·나눌 돈에는 확정 뒤에 받은 돈만 나눈다
+        LocalDateTime blocksConfirmedAt = waitingFundLedger.blocksConfirmedAt(dutchPay.getUser().getId()).orElse(null);
+        long newReceivedTotal = links.stream()
+                .filter(link -> !isPayment(link) && !isBefore(link.getTransaction(), blocksConfirmedAt))
+                .mapToLong(link -> effectiveAmount(link.getTransaction())).sum();
 
         // 결제마다 내 몫과 돌려놓을 돈을 결제 금액 비율로 나눈다. 아직 못 받은 돈은 돌려놓지 않는다
         List<Long> shares = shareCalculator.myShares(paid, paidTotal - myShareTotal);
@@ -67,7 +72,7 @@ public class DutchPayRecalculator {
         for (int i = 0; i < payments.size(); i++) {
             toReturn.add(paid.get(i) - shares.get(i));
         }
-        long returnTotal = Math.min(paidTotal - myShareTotal, receivedTotal);
+        long returnTotal = Math.min(paidTotal - myShareTotal, newReceivedTotal);
         List<Long> notReturned = shareCalculator.myShares(toReturn, returnTotal);
 
         Map<Block, Long> deltas = new LinkedHashMap<>();
@@ -86,7 +91,7 @@ public class DutchPayRecalculator {
         }
         apply(deltas);
         // 블록에 반영되지 않은 결제 몫도 나눌 돈으로 간다
-        applyBuffer(dutchPay, receivedTotal - returnedToBlocks, payments);
+        applyBuffer(dutchPay, newReceivedTotal - returnedToBlocks, payments);
         // 받은 돈은 이제 더치페이가 나누므로, 입금으로 모아 둔 추가 입금 나눌 돈에서 뺀다 (두 번 세지 않게)
         received(links).forEach(waitingFundLedger::reconcileIncome);
     }
@@ -171,6 +176,10 @@ public class DutchPayRecalculator {
 
     private static boolean isPayment(DutchPayTransaction link) {
         return link.getTransaction().getDirection() == TransactionDirection.OUT;
+    }
+
+    private static boolean isBefore(Transaction transaction, LocalDateTime blocksConfirmedAt) {
+        return blocksConfirmedAt != null && transaction.getOccurredAt().isBefore(blocksConfirmedAt);
     }
 
     private static long effectiveAmount(Transaction transaction) {

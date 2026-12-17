@@ -257,6 +257,19 @@ class DutchPayRecalculatorTest {
     }
 
     @Test
+    @DisplayName("블록 확정 전에 받은 돈은 확정 때 이미 블록에 들어가 있어 나눌 돈을 만들지 않는다")
+    void receivedBeforeConfirmMakesNoBuffer() {
+        when(waitingFundLedger.blocksConfirmedAt(any())).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 1, 0, 0)));
+        List<DutchPayTransaction> links = fresh(null, 90_000L, null);
+
+        recalculator.recalculate(links);
+
+        assertThat(links.getFirst().getMyShare()).isEqualTo(30_000L);
+        assertThat(links.getFirst().getDutchPay().getBufferAmount()).isZero();
+        verify(waitingFundRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("다시 계산하면 나눌 돈은 차이만큼만 바꾸고, 해제하면 넣은 만큼 뺀다")
     void bufferAdjustsAndDissolves() {
         WaitingFund fund = WaitingFund.builder().user(user).source(WaitingFundSource.OTHER).label("더치페이 남은 돈")

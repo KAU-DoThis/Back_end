@@ -94,9 +94,11 @@ public class WaitingFundLedger {
 
     // 블록 확정 시각을 모르는 쪽(더치페이 묶기·풀기)에서 부른다
     public void reconcileIncome(Transaction transaction) {
-        LocalDateTime blocksConfirmedAt = userSettingRepository.findByUser_Id(transaction.getUser().getId())
-                .map(UserSetting::getBlocksConfirmedAt).orElse(null);
-        reconcileIncome(transaction, blocksConfirmedAt);
+        reconcileIncome(transaction, blocksConfirmedAt(transaction.getUser().getId()).orElse(null));
+    }
+
+    public Optional<LocalDateTime> blocksConfirmedAt(Long userId) {
+        return userSettingRepository.findByUser_Id(userId).map(UserSetting::getBlocksConfirmedAt);
     }
 
     private long target(Transaction transaction, LocalDateTime blocksConfirmedAt) {
