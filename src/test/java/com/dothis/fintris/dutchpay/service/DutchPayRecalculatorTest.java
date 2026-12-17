@@ -12,10 +12,6 @@ import com.dothis.fintris.transaction.entity.TransactionSource;
 import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
-import com.dothis.fintris.waitingfund.entity.WaitingFund;
-import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
-import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
-import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +27,6 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,8 +35,6 @@ class DutchPayRecalculatorTest {
 
     @Mock DutchPayRepository dutchPayRepository;
     @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
-    @Mock WaitingFundRepository waitingFundRepository;
-    @Mock WaitingFundLedger waitingFundLedger;
     private DutchPayRecalculator recalculator;
 
     private final User user = User.builder().email("user@example.com").authProvider(AuthProvider.EMAIL).build();
@@ -58,7 +51,7 @@ class DutchPayRecalculatorTest {
     @BeforeEach
     void setUp() {
         recalculator = new DutchPayRecalculator(dutchPayRepository, dutchPayTransactionRepository,
-                new DutchPayShareCalculator(), waitingFundRepository, waitingFundLedger);
+                new DutchPayShareCalculator());
         ReflectionTestUtils.setField(dutchPay, "id", 7L);
         food = transaction(1L, 30_000L, TransactionDirection.OUT, living);
         friend = transaction(2L, 15_000L, TransactionDirection.IN, null);
@@ -107,16 +100,17 @@ class DutchPayRecalculatorTest {
     }
 
     @Test
-    @DisplayName("다시 계산하면 예전 방식으로 블록에 돌려놓은 돈은 되돌리고 새 블록에도 돌려놓지 않는다")
+    @DisplayName("결제의 블록이 바뀌어도 내 몫만 다시 계산하고, 블록 잔액과 예전에 돌려놓은 기록은 그대로 둔다")
     void blockMoved() {
         food.reflectTo(travel, 30_000L);
         givenLinked(food, paymentLink);
 
         recalculator.recalculateFor(food);
 
-        assertThat(living.getBalance()).isEqualTo(100_000L);
+        assertThat(living.getBalance()).isEqualTo(115_000L);
         assertThat(travel.getBalance()).isEqualTo(100_000L);
-        assertThat(paymentLink.getBlock()).isNull();
+        assertThat(paymentLink.getBlock()).isSameAs(living);
+        assertThat(paymentLink.getReturnedAmount()).isEqualTo(15_000L);
         assertThat(paymentLink.getMyShare()).isEqualTo(15_000L);
     }
 
@@ -129,8 +123,7 @@ class DutchPayRecalculatorTest {
         recalculator.recalculateFor(food);
 
         assertThat(paymentLink.getMyShare()).isEqualTo(5_000L);
-        assertThat(paymentLink.getReturnedAmount()).isNull();
-        assertThat(living.getBalance()).isEqualTo(100_000L);
+        assertThat(living.getBalance()).isEqualTo(115_000L);
     }
 
     @Test
@@ -145,7 +138,7 @@ class DutchPayRecalculatorTest {
     }
 
     @Test
-    @DisplayName("결제가 취소되면 0원으로 보고 돌려놓은 돈을 되돌린다")
+    @DisplayName("결제가 취소되면 0원으로 보고 내 몫도 0원이다")
     void canceled() {
         food.cancel();
         givenLinked(food, paymentLink);
@@ -153,17 +146,6 @@ class DutchPayRecalculatorTest {
         recalculator.recalculateFor(food);
 
         assertThat(paymentLink.getMyShare()).isZero();
-        assertThat(paymentLink.getReturnedAmount()).isNull();
-        assertThat(living.getBalance()).isEqualTo(100_000L);
-    }
-
-    @Test
-    @DisplayName("더치페이에 묶이지 않은 거래는 아무것도 하지 않는다")
-    void notLinked() {
-        when(dutchPayTransactionRepository.findByTransaction_Id(1L)).thenReturn(Optional.empty());
-
-        recalculator.recalculateFor(food);
-
         assertThat(living.getBalance()).isEqualTo(115_000L);
     }
 
@@ -175,67 +157,35 @@ class DutchPayRecalculatorTest {
         recalculator.unlink(friend);
 
         assertThat(paymentLink.getMyShare()).isEqualTo(30_000L);
-        assertThat(living.getBalance()).isEqualTo(100_000L);
+        assertThat(living.getBalance()).isEqualTo(115_000L);
         verify(dutchPayTransactionRepository).deleteAll(List.of(receivedLink));
     }
 
     @Test
-    @DisplayName("마지막 결제를 지우면 더치페이를 해제한다")
+    @DisplayName("마지막 결제를 지우면 더치페이를 해제하고 블록 잔액은 그대로 둔다")
     void unlinkLastPayment() {
         givenLinked(food, paymentLink);
 
         recalculator.unlink(food);
 
-        assertThat(living.getBalance()).isEqualTo(100_000L);
+        assertThat(living.getBalance()).isEqualTo(115_000L);
         verify(dutchPayRepository).delete(dutchPay);
     }
 
     @Test
-    @DisplayName("블록이 모자라면 되돌릴 때 0에서 멈춘다")
-    void undoStopsAtZero() {
-        living.withdraw(living.getBalance() - 5_000L);
-
-        recalculator.dissolve(dutchPay, List.of(paymentLink, receivedLink));
-
-        assertThat(living.getBalance()).isZero();
-    }
-
-    // 결제 120,000원(생활비)에 받은 돈을 붙여 새로 계산한다. 시작 상태의 15,000원 반환은 쓰지 않는다
-    private List<DutchPayTransaction> fresh(Long myShare, long received, Block paymentBlock) {
-        DutchPay pay = DutchPay.builder().user(user).myShare(myShare).build();
-        Transaction dinner = transaction(11L, 120_000L, TransactionDirection.OUT, paymentBlock);
-        Transaction deposit = transaction(12L, received, TransactionDirection.IN, null);
-        return List.of(DutchPayTransaction.builder().dutchPay(pay).transaction(dinner).build(),
-                DutchPayTransaction.builder().dutchPay(pay).transaction(deposit).build());
-    }
-
-    @Test
-    @DisplayName("받은 돈이 있어도 블록 잔액과 나눌 돈은 바꾸지 않고 내 몫만 정한다")
+    @DisplayName("받은 돈이 결제보다 많아도 블록 잔액은 바꾸지 않고 내 몫만 정한다")
     void sharesOnly() {
-        List<DutchPayTransaction> links = fresh(30_000L, 140_000L, living);
+        DutchPay pay = DutchPay.builder().user(user).myShare(30_000L).build();
+        DutchPayTransaction dinner = DutchPayTransaction.builder().dutchPay(pay)
+                .transaction(transaction(11L, 120_000L, TransactionDirection.OUT, living)).build();
+        DutchPayTransaction deposit = DutchPayTransaction.builder().dutchPay(pay)
+                .transaction(transaction(12L, 140_000L, TransactionDirection.IN, null)).build();
 
-        recalculator.recalculate(links);
+        recalculator.recalculate(List.of(dinner, deposit));
 
         assertThat(living.getBalance()).isEqualTo(115_000L);
-        assertThat(links.getFirst().getMyShare()).isEqualTo(30_000L);
-        assertThat(links.getFirst().getReturnedAmount()).isNull();
-        assertThat(links.getFirst().getDutchPay().getBufferAmount()).isZero();
-        verify(waitingFundRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("예전 방식으로 넣은 더치페이 남은 돈은 다시 계산하면 되돌린다")
-    void legacyBufferReverted() {
-        WaitingFund fund = WaitingFund.builder().user(user).source(WaitingFundSource.OTHER).label("더치페이 남은 돈")
-                .amount(50_000L).originalAmount(50_000L).build();
-        List<DutchPayTransaction> links = fresh(30_000L, 120_000L, living);
-        DutchPay pay = links.getFirst().getDutchPay();
-        pay.applyBuffer(fund, 50_000L);
-
-        recalculator.recalculate(links);
-
-        assertThat(fund.getAmount()).isZero();
-        assertThat(pay.getBufferAmount()).isZero();
+        assertThat(dinner.getMyShare()).isEqualTo(30_000L);
+        assertThat(dinner.getReturnedAmount()).isNull();
     }
 
     @Test
