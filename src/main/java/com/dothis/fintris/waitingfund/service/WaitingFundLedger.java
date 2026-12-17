@@ -89,6 +89,24 @@ public class WaitingFundLedger {
         found.get().changeOriginal(target - held, LocalDateTime.now(KST));
     }
 
+    // 이미 블록·나눌 돈에 들어가 있는 입금으로 표시한다 (개발 서버에서 확정일을 앞당긴 기간의 입금)
+    // 다 나눈 0원 추가 입금을 남겨 두면, 나중에 다시 맞춰도 같은 입금으로 나눌 돈이 새로 생기지 않는다
+    public void markCounted(Transaction transaction, LocalDateTime blocksConfirmedAt) {
+        if (!shouldHold(transaction, blocksConfirmedAt) || incomeFund(transaction).isPresent()) {
+            return;
+        }
+        waitingFundRepository.save(WaitingFund.builder()
+                .user(transaction.getUser())
+                .source(WaitingFundSource.EXTRA_INCOME)
+                .label(WaitingFundSource.EXTRA_INCOME.getDefaultLabel())
+                .description(incomeDescription(transaction))
+                .amount(0)
+                .originalAmount(transaction.getAmount())
+                .sourceTransactionId(transaction.getId())
+                .clearedAt(LocalDateTime.now(KST))
+                .build());
+    }
+
     // 더치페이에 묶인 입금은 묶기 전 그대로 둔다 (예전 방식으로 더치페이가 나눈 입금도 다시 모으지 않는다)
     private boolean linkedToDutchPay(Transaction transaction) {
         return dutchPayTransactionRepository.findByTransaction_Id(transaction.getId()).isPresent();

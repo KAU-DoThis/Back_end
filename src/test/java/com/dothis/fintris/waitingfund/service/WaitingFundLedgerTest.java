@@ -108,6 +108,22 @@ class WaitingFundLedgerTest {
     }
 
     @Test
+    @DisplayName("이미 잔액에 들어간 입금으로 표시하면 0원 추가 입금을 남겨, 다시 맞춰도 나눌 돈이 생기지 않는다")
+    void markCounted() {
+        Transaction transaction = income(5L, CONFIRMED_AT.plusDays(1), 120_000);
+
+        ledger.markCounted(transaction, CONFIRMED_AT);
+
+        ArgumentCaptor<WaitingFund> saved = ArgumentCaptor.forClass(WaitingFund.class);
+        verify(waitingFundRepository).save(saved.capture());
+        assertThat(saved.getValue().getAmount()).isZero();
+        assertThat(saved.getValue().getOriginalAmount()).isEqualTo(120_000);
+        when(waitingFundRepository.findFirstBySourceTransactionIdAndSource(5L, WaitingFundSource.EXTRA_INCOME))
+                .thenReturn(Optional.of(saved.getValue()));
+        assertThat(ledger.needsIncomeReconcile(transaction, CONFIRMED_AT)).isFalse();
+    }
+
+    @Test
     @DisplayName("입금이 취소되면 남은 만큼 빼고, 이미 블록으로 나눈 돈은 되돌리지 않는다")
     void canceledIncomeShrinksFund() {
         Transaction transaction = income(5L, CONFIRMED_AT.plusDays(1), 120_000);

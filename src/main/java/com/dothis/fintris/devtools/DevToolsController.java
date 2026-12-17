@@ -48,6 +48,8 @@ public class DevToolsController {
     @Operation(summary = "블록 확정 시각 옮기기",
             description = "확정 시각을 과거로 옮기고, 그 뒤 출금을 블록에 바로 반영한다(늦추면 되돌린다). "
                     + "시연 거래를 넣고 블록을 확정한 뒤, 예: 2026-11-01T00:00:00으로 옮기면 11월 지출이 블록에서 빠진 모습이 된다. "
+                    + "앞당긴 기간의 입금은 확정 때 이미 잔액에 들어가 있어 나눌 돈으로 만들지 않고, "
+                    + "마지막에 블록 합 + 나눌 돈 합이 실제 잔액과 맞게 기본 블록을 맞춘다. "
                     + "블록 확정 전이면 409 DEV_BLOCKS_NOT_CONFIRMED")
     @PutMapping("/blocks-confirmed-at")
     public ApiResponse<DevBlocksConfirmedAtResponse> moveBlocksConfirmedAt(

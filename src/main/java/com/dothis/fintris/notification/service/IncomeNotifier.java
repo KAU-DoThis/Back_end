@@ -43,7 +43,9 @@ public class IncomeNotifier {
     private void notifyNew(Long userId, WaitingFundSource source, NotificationType type) {
         List<WaitingFund> funds = waitingFundRepository.findAllByUser_IdAndSourceAndCreatedAtGreaterThanEqual(
                         userId, source, LocalDateTime.now(KST).minusDays(LOOKBACK_DAYS)).stream()
-                .filter(fund -> fund.getSourceTransactionId() != null && fund.getOriginalAmount() > 0)
+                // 남은 금액이 0원인 기록(확정일을 앞당겨 이미 들어가 있던 입금)은 알리지 않는다
+                .filter(fund -> fund.getSourceTransactionId() != null && fund.getOriginalAmount() > 0
+                        && fund.getAmount() > 0)
                 .toList();
         if (funds.isEmpty()) {
             return;
