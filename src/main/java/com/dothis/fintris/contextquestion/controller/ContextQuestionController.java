@@ -40,7 +40,7 @@ public class ContextQuestionController {
 
     @Operation(summary = "맥락 질문 답변",
             description = "tag는 선택지 중 하나. 야간 배달 질문(LATE_NIGHT_FOOD)은 답만 거래에 남기고, "
-                    + "나머지는 고른 카테고리로 확정한 뒤 블록 반영을 다시 맞춘다. 이미 답한 질문이면 409")
+                    + "나머지는 고른 카테고리로 확정한다. 거래가 속한 블록과 잔액은 바꾸지 않는다. 이미 답한 질문이면 409")
     @PostMapping("/{questionId}/answer")
     public ApiResponse<ContextAnswerResponse> answer(@AuthenticationPrincipal Long userId,
                                                      @PathVariable Long questionId,
