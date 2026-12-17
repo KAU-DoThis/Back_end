@@ -1,6 +1,5 @@
 package com.dothis.fintris.contextquestion.service;
 
-import com.dothis.fintris.block.entity.Block;
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.repository.CategoryRepository;
 import com.dothis.fintris.contextquestion.code.ContextQuestionErrorCode;
@@ -18,7 +17,6 @@ import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.global.exception.GeneralException;
 import com.dothis.fintris.transaction.dto.TransactionResponse;
 import com.dothis.fintris.transaction.entity.Transaction;
-import com.dothis.fintris.transaction.service.BlockReflector;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,7 +42,6 @@ public class ContextQuestionService {
     private final ContextQuestionRepository contextQuestionRepository;
     private final ContextRuleRepository contextRuleRepository;
     private final CategoryRepository categoryRepository;
-    private final BlockReflector blockReflector;
     private final DutchPayTransactionRepository dutchPayTransactionRepository;
 
     // PENDING은 "아직 답하지 않은 질문"이라 푸시를 보낸 것(SENT)도 함께 주고, 30일이 지나 답할 수 없는 질문은 뺀다
@@ -65,7 +62,8 @@ public class ContextQuestionService {
                 .toList();
     }
 
-    // 야간 배달 답은 맥락만 남기고, 나머지는 고른 카테고리로 확정한 뒤 블록 반영을 다시 맞춘다
+    // 야간 배달 답은 맥락만 남기고, 나머지는 고른 카테고리로 확정한다
+    // 블록 반영은 다시 맞추지 않는다. 답 때문에 거래가 다른 블록으로 옮겨지고 잔액이 바뀌면 안 되기 때문이다.
     // 더치페이 답은 카테고리를 바꾸지 않는다. 이체 카테고리로 바꾸면 내 몫까지 소비에서 빠지기 때문이다.
     // 앱은 tag가 DUTCH_PAY면 더치페이 만들기로 이어 주고, 묶은 뒤 내 몫만 소비로 센다 (N-06)
     @Transactional
@@ -96,11 +94,9 @@ public class ContextQuestionService {
             // 선택지는 AI가 준 카테고리 코드라 없으면 시드와 AI 사전이 어긋난 것이다
             Category category = categoryRepository.findByCode(tag)
                     .orElseThrow(() -> GeneralException.of(ContextQuestionErrorCode.CONTEXT_QUESTION_INVALID_OPTION));
-            Block before = transaction.getBlock();
             transaction.changeCategoryByUser(category);
             transaction.confirmReview();
-            blockReflector.reconcile(transaction, blockReflector.blocksConfirmedAt(userId).orElse(null));
-            resultText = ContextQuestionText.categoryChanged(category.getName(), before, transaction.getBlock());
+            resultText = ContextQuestionText.categoryChanged(category.getName(), transaction.getBlock());
             answerLabel = category.getName();
         }
         question.answer(tag, LocalDateTime.now(KST));

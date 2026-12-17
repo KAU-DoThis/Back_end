@@ -59,16 +59,9 @@ public final class ContextQuestionText {
     static final String DUTCH_PAY_NEXT = "받은 돈과 함께 더치페이로 묶으면 내 몫만 쓴 돈으로 셀게요";
 
     // 답변 결과 문장. 예: "생활/생필품으로 바꾸고 생활비 블록에 그대로 둬요"
-    public static String categoryChanged(String categoryName, Block before, Block after) {
+    public static String categoryChanged(String categoryName, Block block) {
         String to = categoryName + (needsEuro(categoryName) ? "으로" : "로");
-        if (after == null) {
-            return before == null ? to + " 바꿨어요"
-                    : to + " 바꾸고 " + before.getName() + " 블록에서 뺀 돈은 돌려놨어요";
-        }
-        if (before != null && before.getId().equals(after.getId())) {
-            return to + " 바꾸고 " + after.getName() + " 블록에 그대로 둬요";
-        }
-        return to + " 바꾸고 " + after.getName() + " 블록으로 옮겼어요";
+        return block == null ? to + " 바꿨어요" : to + " 바꾸고 " + block.getName() + " 블록에 그대로 둬요";
     }
 
     // 예: "지난번에도 이 시간대 네이버페이를 생활/생필품으로 답했어요. 다음부터 묻지 않고 자동으로 적용할까요?"
