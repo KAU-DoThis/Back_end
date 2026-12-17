@@ -22,7 +22,6 @@ import com.dothis.fintris.transaction.entity.Transaction;
 import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.transaction.entity.TransactionSource;
 import com.dothis.fintris.transaction.entity.TransactionStatus;
-import com.dothis.fintris.transaction.service.BlockReflector;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
 import org.junit.jupiter.api.DisplayName;
@@ -55,7 +54,6 @@ class ContextQuestionServiceTest {
     @Mock ContextQuestionRepository contextQuestionRepository;
     @Mock ContextRuleRepository contextRuleRepository;
     @Mock CategoryRepository categoryRepository;
-    @Mock BlockReflector blockReflector;
     @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @InjectMocks ContextQuestionService service;
 
@@ -99,13 +97,12 @@ class ContextQuestionServiceTest {
     }
 
     @Test
-    @DisplayName("카테고리를 고르면 사용자 분류로 확정하고 블록 반영을 다시 맞춘다")
+    @DisplayName("카테고리를 고르면 사용자 분류로 확정하고 블록 반영은 건드리지 않는다")
     void answerCategory() {
         Transaction transaction = transaction(TransactionStatus.NEEDS_REVIEW);
         ContextQuestion question = given(USER_ID, QuestionType.UNKNOWN_ITEM,
                 List.of("LIVING", "FOOD", "SHOPPING", "ETC", "DUTCH_PAY"), transaction);
         when(categoryRepository.findByCode("LIVING")).thenReturn(Optional.of(living()));
-        when(blockReflector.blocksConfirmedAt(USER_ID)).thenReturn(Optional.empty());
 
         ContextAnswerResponse response = service.answer(USER_ID, QUESTION_ID, "LIVING");
 
@@ -116,7 +113,6 @@ class ContextQuestionServiceTest {
         assertThat(question.getAnswerTag()).isEqualTo("LIVING");
         assertThat(response.resultText()).isEqualTo("생활/생필품으로 바꿨어요");
         assertThat(response.suggestRule()).isNull();
-        verify(blockReflector).reconcile(transaction, null);
     }
 
     private ContextQuestion answeredBefore(QuestionType type, String tag, LocalDateTime occurredAt) {
@@ -180,7 +176,6 @@ class ContextQuestionServiceTest {
         assertThat(transaction.getCategory()).isNull();
         assertThat(question.getStatus()).isEqualTo(QuestionStatus.ANSWERED);
         assertThat(response.resultText()).isEqualTo(ContextQuestionText.CONTEXT_SAVED);
-        verify(blockReflector, never()).reconcile(any(), any());
     }
 
     @Test
@@ -197,7 +192,6 @@ class ContextQuestionServiceTest {
         assertThat(response.tag()).isEqualTo("DUTCH_PAY");
         assertThat(response.resultText()).isEqualTo(ContextQuestionText.DUTCH_PAY_NEXT);
         assertThat(response.suggestRule()).isNull();
-        verify(blockReflector, never()).reconcile(any(), any());
     }
 
     @Test
