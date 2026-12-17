@@ -30,7 +30,7 @@ public class DutchPayController {
 
     @Operation(summary = "더치페이 만들기",
             description = "고른 결제(출금)와 받은 돈(입금)을 묶는다. 내 몫(myShare)을 비우면 결제 합 - 받은 돈으로 계산한다. "
-                    + "결제 - 내 몫을 그 결제가 반영된 블록에 돌려놓고(받은 돈까지만), 받은 돈의 나머지는 나눌 돈으로 넣는다. "
+                    + "내 몫은 소비 합계·분석에만 쓰고, 블록 잔액과 나눌 돈은 바꾸지 않는다(받은 돈은 다른 입금처럼 추가 입금 나눌 돈으로 남는다). "
                     + "거래 목록 금액은 바꾸지 않는다. 내 몫이 결제 합보다 크면 400, 이미 다른 더치페이에 들어간 거래가 있으면 409")
     @PostMapping
     public ApiResponse<DutchPayResponse> create(@AuthenticationPrincipal Long userId,
@@ -46,7 +46,7 @@ public class DutchPayController {
 
     @Operation(summary = "더치페이 수정",
             description = "고른 결제·받은 돈을 통째로 바꾼다(나중에 받은 돈 붙이기 등). myShare를 빼면 지금 내 몫을 그대로 둔다. "
-                    + "만들기와 같은 규칙으로 막고, 블록에 돌려놓은 돈과 나눌 돈을 차이만큼 다시 맞춘다")
+                    + "만들기와 같은 규칙으로 막고, 내 몫을 다시 계산한다")
     @PatchMapping("/{dutchPayId}")
     public ApiResponse<DutchPayResponse> update(@AuthenticationPrincipal Long userId, @PathVariable Long dutchPayId,
                                                 @RequestBody @Valid DutchPayRequest request) {
@@ -63,7 +63,7 @@ public class DutchPayController {
                 dutchPayService.changeMyShare(userId, dutchPayId, request.myShare()));
     }
 
-    @Operation(summary = "더치페이 해제", description = "블록에 돌려놓은 돈과 나눌 돈에 넣은 돈을 다시 빼고 묶음을 지운다. 결제는 다시 전체 금액이 쓴 돈이 된다")
+    @Operation(summary = "더치페이 해제", description = "묶음을 지운다. 결제는 다시 전체 금액이 쓴 돈이 된다. 예전 방식으로 블록·나눌 돈에 넣은 돈이 있으면 다시 뺀다")
     @DeleteMapping("/{dutchPayId}")
     public ApiResponse<Void> delete(@AuthenticationPrincipal Long userId, @PathVariable Long dutchPayId) {
         dutchPayService.delete(userId, dutchPayId);

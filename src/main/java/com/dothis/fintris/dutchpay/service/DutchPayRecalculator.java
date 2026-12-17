@@ -17,14 +17,13 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// 더치페이의 내 몫, 블록에 돌려놓은 돈, 나눌 돈에 넣은 돈을 지금 거래 상태에 맞게 다시 맞춘다 (N-06)
+// 더치페이의 내 몫을 지금 거래 상태에 맞게 다시 맞춘다 (N-06). 블록 잔액·나눌 돈은 바꾸지 않는다
 // 만들기·수정·해제, 그리고 묶인 거래의 블록·금액이 바뀔 때(카테고리 수정, 취소·부분취소, 삭제) 부른다
 // 호출하는 쪽의 트랜잭션 안에서 쓴다. 블록 잔액 충돌은 @Version으로 막는다
 @Component
@@ -47,9 +46,9 @@ public class DutchPayRecalculator {
                 .ifPresent(link -> recalculate(dutchPayTransactionRepository.findAllByDutchPay_Id(link.getDutchPay().getId())));
     }
 
-    // 내 몫 합 = 사용자가 정한 값(없으면 결제 합 - 받은 돈). 블록에는 결제 - 내 몫을 돌려놓되 받은 돈까지만,
-    // 받은 돈에서 블록에 돌려놓고 남은 돈은 나눌 돈으로 넣는다. 받은 돈 = 블록에 돌려놓은 돈 + 나눌 돈이라 불변식이 유지된다
-    // 취소된 거래는 0원으로 본다
+    // 내 몫 합 = 사용자가 정한 값(없으면 결제 합 - 받은 돈)을 결제 금액 비율로 나눈다. 내 몫은 소비 합계·분석에만 쓴다
+    // 블록 잔액과 나눌 돈은 바꾸지 않는다. 받은 돈은 다른 입금처럼 추가 입금 나눌 돈으로 남는다
+    // 예전 방식으로 블록에 돌려놓은 돈·더치페이 남은 돈이 있으면 되돌린다. 취소된 거래는 0원으로 본다
     public void recalculate(List<DutchPayTransaction> links) {
         DutchPay dutchPay = links.getFirst().getDutchPay();
         // 금액이 같은 결제끼리 남는 1원이 조회 순서에 따라 옮겨 다니지 않게 거래 ID 순으로 둔다
@@ -60,39 +59,16 @@ public class DutchPayRecalculator {
         long receivedTotal = links.stream().filter(link -> !isPayment(link))
                 .mapToLong(link -> effectiveAmount(link.getTransaction())).sum();
         long myShareTotal = myShareTotal(dutchPay.getMyShare(), paidTotal, receivedTotal);
-        // 블록 확정 전에 받은 돈은 확정 때 이미 블록에 나눠 들어가 있어, 블록·나눌 돈에는 확정 뒤에 받은 돈만 나눈다
-        LocalDateTime blocksConfirmedAt = waitingFundLedger.blocksConfirmedAt(dutchPay.getUser().getId()).orElse(null);
-        long newReceivedTotal = links.stream()
-                .filter(link -> !isPayment(link) && !isBefore(link.getTransaction(), blocksConfirmedAt))
-                .mapToLong(link -> effectiveAmount(link.getTransaction())).sum();
-
-        // 결제마다 내 몫과 돌려놓을 돈을 결제 금액 비율로 나눈다. 아직 못 받은 돈은 돌려놓지 않는다
         List<Long> shares = shareCalculator.myShares(paid, paidTotal - myShareTotal);
-        List<Long> toReturn = new ArrayList<>(payments.size());
-        for (int i = 0; i < payments.size(); i++) {
-            toReturn.add(paid.get(i) - shares.get(i));
-        }
-        long returnTotal = Math.min(paidTotal - myShareTotal, newReceivedTotal);
-        List<Long> notReturned = shareCalculator.myShares(toReturn, returnTotal);
 
         Map<Block, Long> deltas = new LinkedHashMap<>();
-        long returnedToBlocks = 0;
         for (int i = 0; i < payments.size(); i++) {
             DutchPayTransaction link = payments.get(i);
-            long returned = toReturn.get(i) - notReturned.get(i);
-            Block block = link.getTransaction().getBlock();
-            boolean returnable = returned > 0 && block != null && block.getDeletedAt() == null;
             undo(link, deltas);
-            if (returnable) {
-                deltas.merge(block, returned, Long::sum);
-                returnedToBlocks += returned;
-            }
-            link.apply(shares.get(i), returnable ? block : null, returnable ? returned : null);
+            link.apply(shares.get(i), null, null);
         }
         apply(deltas);
-        // 블록에 반영되지 않은 결제 몫도 나눌 돈으로 간다
-        applyBuffer(dutchPay, newReceivedTotal - returnedToBlocks, payments);
-        // 받은 돈은 이제 더치페이가 나누므로, 입금으로 모아 둔 추가 입금 나눌 돈에서 뺀다 (두 번 세지 않게)
+        applyBuffer(dutchPay, 0, payments);
         received(links).forEach(waitingFundLedger::reconcileIncome);
     }
 
@@ -176,10 +152,6 @@ public class DutchPayRecalculator {
 
     private static boolean isPayment(DutchPayTransaction link) {
         return link.getTransaction().getDirection() == TransactionDirection.OUT;
-    }
-
-    private static boolean isBefore(Transaction transaction, LocalDateTime blocksConfirmedAt) {
-        return blocksConfirmedAt != null && transaction.getOccurredAt().isBefore(blocksConfirmedAt);
     }
 
     private static long effectiveAmount(Transaction transaction) {

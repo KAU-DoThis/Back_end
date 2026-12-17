@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -108,7 +107,7 @@ class DutchPayRecalculatorTest {
     }
 
     @Test
-    @DisplayName("결제의 블록이 바뀌면(카테고리 수정) 돌려놓은 돈도 새 블록으로 옮긴다")
+    @DisplayName("다시 계산하면 예전 방식으로 블록에 돌려놓은 돈은 되돌리고 새 블록에도 돌려놓지 않는다")
     void blockMoved() {
         food.reflectTo(travel, 30_000L);
         givenLinked(food, paymentLink);
@@ -116,12 +115,13 @@ class DutchPayRecalculatorTest {
         recalculator.recalculateFor(food);
 
         assertThat(living.getBalance()).isEqualTo(100_000L);
-        assertThat(travel.getBalance()).isEqualTo(115_000L);
-        assertThat(paymentLink.getBlock()).isSameAs(travel);
+        assertThat(travel.getBalance()).isEqualTo(100_000L);
+        assertThat(paymentLink.getBlock()).isNull();
+        assertThat(paymentLink.getMyShare()).isEqualTo(15_000L);
     }
 
     @Test
-    @DisplayName("부분취소로 결제 금액이 줄면 내 몫과 돌려놓은 돈을 다시 계산한다")
+    @DisplayName("부분취소로 결제 금액이 줄면 내 몫만 다시 계산한다")
     void partialCancel() {
         food.changeAmount(20_000L);
         givenLinked(food, paymentLink);
@@ -129,12 +129,12 @@ class DutchPayRecalculatorTest {
         recalculator.recalculateFor(food);
 
         assertThat(paymentLink.getMyShare()).isEqualTo(5_000L);
-        assertThat(paymentLink.getReturnedAmount()).isEqualTo(15_000L);
-        assertThat(living.getBalance()).isEqualTo(115_000L);
+        assertThat(paymentLink.getReturnedAmount()).isNull();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
-    @DisplayName("받은 돈이 줄어든 결제보다 많아지면 결제 금액까지만 돌려놓는다")
+    @DisplayName("받은 돈이 줄어든 결제보다 많아지면 내 몫은 0원이다")
     void partialCancelBelowReceived() {
         food.changeAmount(10_000L);
         givenLinked(food, paymentLink);
@@ -142,7 +142,6 @@ class DutchPayRecalculatorTest {
         recalculator.recalculateFor(food);
 
         assertThat(paymentLink.getMyShare()).isZero();
-        assertThat(living.getBalance()).isEqualTo(110_000L);
     }
 
     @Test
@@ -210,83 +209,33 @@ class DutchPayRecalculatorTest {
                 DutchPayTransaction.builder().dutchPay(pay).transaction(deposit).build());
     }
 
-    private WaitingFund savedFund() {
-        ArgumentCaptor<WaitingFund> fund = ArgumentCaptor.captor();
-        verify(waitingFundRepository).save(fund.capture());
-        return fund.getValue();
-    }
-
     @Test
-    @DisplayName("카카오페이에 있던 내 돈이 섞인 입금: 결제 - 내 몫은 블록에, 나머지는 나눌 돈으로")
-    void mixedDepositGoesToBuffer() {
-        when(waitingFundRepository.save(any(WaitingFund.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    @DisplayName("받은 돈이 있어도 블록 잔액과 나눌 돈은 바꾸지 않고 내 몫만 정한다")
+    void sharesOnly() {
         List<DutchPayTransaction> links = fresh(30_000L, 140_000L, living);
 
         recalculator.recalculate(links);
 
-        assertThat(living.getBalance()).isEqualTo(115_000L + 90_000L);
+        assertThat(living.getBalance()).isEqualTo(115_000L);
         assertThat(links.getFirst().getMyShare()).isEqualTo(30_000L);
-        WaitingFund fund = savedFund();
-        assertThat(fund.getAmount()).isEqualTo(50_000L);
-        assertThat(fund.getSource()).isEqualTo(WaitingFundSource.OTHER);
-        assertThat(fund.getLabel()).isEqualTo("더치페이 남은 돈");
-        assertThat(links.getFirst().getDutchPay().getBufferAmount()).isEqualTo(50_000L);
-    }
-
-    @Test
-    @DisplayName("아직 다 못 받았으면 받은 만큼만 블록에 돌려놓고 나눌 돈은 만들지 않는다")
-    void partlyReceived() {
-        List<DutchPayTransaction> links = fresh(30_000L, 60_000L, living);
-
-        recalculator.recalculate(links);
-
-        assertThat(living.getBalance()).isEqualTo(115_000L + 60_000L);
-        assertThat(links.getFirst().getReturnedAmount()).isEqualTo(60_000L);
-        assertThat(links.getFirst().getMyShare()).isEqualTo(30_000L);
-        verify(waitingFundRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("블록에 반영되지 않은 결제라 돌려놓을 곳이 없으면 받은 돈은 모두 나눌 돈으로")
-    void unreflectedPaymentGoesToBuffer() {
-        when(waitingFundRepository.save(any(WaitingFund.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        recalculator.recalculate(fresh(30_000L, 90_000L, null));
-
-        assertThat(savedFund().getAmount()).isEqualTo(90_000L);
-    }
-
-    @Test
-    @DisplayName("블록 확정 전에 받은 돈은 확정 때 이미 블록에 들어가 있어 나눌 돈을 만들지 않는다")
-    void receivedBeforeConfirmMakesNoBuffer() {
-        when(waitingFundLedger.blocksConfirmedAt(any())).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 1, 0, 0)));
-        List<DutchPayTransaction> links = fresh(null, 90_000L, null);
-
-        recalculator.recalculate(links);
-
-        assertThat(links.getFirst().getMyShare()).isEqualTo(30_000L);
+        assertThat(links.getFirst().getReturnedAmount()).isNull();
         assertThat(links.getFirst().getDutchPay().getBufferAmount()).isZero();
         verify(waitingFundRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("다시 계산하면 나눌 돈은 차이만큼만 바꾸고, 해제하면 넣은 만큼 뺀다")
-    void bufferAdjustsAndDissolves() {
+    @DisplayName("예전 방식으로 넣은 더치페이 남은 돈은 다시 계산하면 되돌린다")
+    void legacyBufferReverted() {
         WaitingFund fund = WaitingFund.builder().user(user).source(WaitingFundSource.OTHER).label("더치페이 남은 돈")
                 .amount(50_000L).originalAmount(50_000L).build();
         List<DutchPayTransaction> links = fresh(30_000L, 120_000L, living);
         DutchPay pay = links.getFirst().getDutchPay();
         pay.applyBuffer(fund, 50_000L);
 
-        recalculator.recalculate(links); // 받은 돈 120,000원 → 블록 90,000원, 나눌 돈 30,000원
-
-        assertThat(fund.getAmount()).isEqualTo(30_000L);
-        assertThat(pay.getBufferAmount()).isEqualTo(30_000L);
-
-        recalculator.dissolve(pay, links);
+        recalculator.recalculate(links);
 
         assertThat(fund.getAmount()).isZero();
-        assertThat(living.getBalance()).isEqualTo(115_000L);
+        assertThat(pay.getBufferAmount()).isZero();
     }
 
     @Test
