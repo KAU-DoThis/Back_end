@@ -1,10 +1,9 @@
 package com.dothis.fintris.waitingfund.service;
 
+import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.transaction.entity.Transaction;
 import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.user.entity.User;
-import com.dothis.fintris.user.entity.UserSetting;
-import com.dothis.fintris.user.repository.UserSettingRepository;
 import com.dothis.fintris.waitingfund.entity.WaitingFund;
 import com.dothis.fintris.waitingfund.entity.WaitingFundSource;
 import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
@@ -21,8 +20,9 @@ import java.util.Optional;
 
 // 거래가 들어오고 나갈 때 나눌 돈을 맞춘다 (#59, 기능명세서 F-21). 블록 잔액 합 + 나눌 돈 합 = 실제 잔액을 지키기 위한 것
 // - 블록 확정 뒤 입금은 추가 입금 나눌 돈으로 모은다. 입금이 취소·삭제되면 남은 만큼 뺀다
+// - 더치페이에 묶인 입금은 나눌 돈을 늘리거나 줄이지 않는다. 더치페이는 블록·나눌 돈에 영향을 주지 않는다
 // - 블록이 0에서 멈춰 덜 뺀 출금은 나눌 돈에서 뺀다 (남은 돈 → 추가 입금 → 정기 입금 → 절약분 순)
-// 호출하는 쪽(BlockReflector, DutchPayRecalculator)의 트랜잭션 안에서 쓴다. 나눌 돈 충돌은 @Version으로 막는다
+// 호출하는 쪽(BlockReflector)의 트랜잭션 안에서 쓴다. 나눌 돈 충돌은 @Version으로 막는다
 // TODO: 정기 입금(월급·용돈) 구분과 자동 배분은 입금원 분석이 붙으면 넣는다. 지금은 모두 추가 입금이다
 @Component
 @RequiredArgsConstructor
@@ -40,12 +40,11 @@ public class WaitingFundLedger {
             WaitingFundSource.SAVING, 3);
 
     private final WaitingFundRepository waitingFundRepository;
-    private final UserSettingRepository userSettingRepository;
+    private final DutchPayTransactionRepository dutchPayTransactionRepository;
 
     // ---------- 입금 → 추가 입금 ----------
 
     // 나눌 돈으로 모아야 하는 입금인지: 블록 확정 뒤, 취소 아님, 자기 계좌 간 이동 아님
-    // 더치페이로 받은 돈도 다른 입금처럼 모은다. 더치페이는 블록·나눌 돈을 바꾸지 않는다
     public boolean shouldHold(Transaction transaction, LocalDateTime blocksConfirmedAt) {
         return blocksConfirmedAt != null
                 && transaction.getDirection() == TransactionDirection.IN
@@ -56,7 +55,7 @@ public class WaitingFundLedger {
     }
 
     public boolean needsIncomeReconcile(Transaction transaction, LocalDateTime blocksConfirmedAt) {
-        if (transaction.getDirection() != TransactionDirection.IN) {
+        if (transaction.getDirection() != TransactionDirection.IN || linkedToDutchPay(transaction)) {
             return false;
         }
         long held = incomeFund(transaction).map(WaitingFund::getOriginalAmount).orElse(0L);
@@ -65,7 +64,8 @@ public class WaitingFundLedger {
 
     // 지금 거래 상태에 맞게 추가 입금 나눌 돈을 만들거나 늘리고 줄인다. 이미 블록으로 나눈 돈은 되돌리지 않는다
     public void reconcileIncome(Transaction transaction, LocalDateTime blocksConfirmedAt) {
-        if (transaction.getDirection() != TransactionDirection.IN || transaction.getId() == null) {
+        if (transaction.getDirection() != TransactionDirection.IN || transaction.getId() == null
+                || linkedToDutchPay(transaction)) {
             return;
         }
         long target = target(transaction, blocksConfirmedAt);
@@ -89,11 +89,9 @@ public class WaitingFundLedger {
         found.get().changeOriginal(target - held, LocalDateTime.now(KST));
     }
 
-    // 블록 확정 시각을 모르는 쪽(더치페이 묶기·풀기)에서 부른다
-    public void reconcileIncome(Transaction transaction) {
-        LocalDateTime blocksConfirmedAt = userSettingRepository.findByUser_Id(transaction.getUser().getId())
-                .map(UserSetting::getBlocksConfirmedAt).orElse(null);
-        reconcileIncome(transaction, blocksConfirmedAt);
+    // 더치페이에 묶인 입금은 묶기 전 그대로 둔다 (예전 방식으로 더치페이가 나눈 입금도 다시 모으지 않는다)
+    private boolean linkedToDutchPay(Transaction transaction) {
+        return dutchPayTransactionRepository.findByTransaction_Id(transaction.getId()).isPresent();
     }
 
     private long target(Transaction transaction, LocalDateTime blocksConfirmedAt) {

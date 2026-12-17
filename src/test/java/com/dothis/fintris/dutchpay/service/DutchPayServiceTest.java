@@ -19,8 +19,6 @@ import com.dothis.fintris.transaction.entity.TransactionStatus;
 import com.dothis.fintris.transaction.repository.TransactionRepository;
 import com.dothis.fintris.user.entity.AuthProvider;
 import com.dothis.fintris.user.entity.User;
-import com.dothis.fintris.waitingfund.repository.WaitingFundRepository;
-import com.dothis.fintris.waitingfund.service.WaitingFundLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,14 +49,12 @@ class DutchPayServiceTest {
     @Mock DutchPayRepository dutchPayRepository;
     @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @Mock TransactionRepository transactionRepository;
-    @Mock WaitingFundRepository waitingFundRepository;
-    @Mock WaitingFundLedger waitingFundLedger;
     private DutchPayService service;
 
     @BeforeEach
     void setUp() {
         DutchPayRecalculator recalculator = new DutchPayRecalculator(
-                dutchPayRepository, dutchPayTransactionRepository, new DutchPayShareCalculator(), waitingFundRepository, waitingFundLedger);
+                dutchPayRepository, dutchPayTransactionRepository, new DutchPayShareCalculator());
         service = new DutchPayService(dutchPayRepository, dutchPayTransactionRepository, transactionRepository, recalculator);
     }
 
@@ -287,7 +283,7 @@ class DutchPayServiceTest {
         DutchPay dutchPay = DutchPay.builder().user(user).build();
         ReflectionTestUtils.setField(dutchPay, "id", 7L);
         DutchPayTransaction payment = DutchPayTransaction.builder().dutchPay(dutchPay).transaction(food)
-                .myShare(15_000L).block(living).returnedAmount(15_000L).build();
+                .myShare(15_000L).build();
         DutchPayTransaction received = DutchPayTransaction.builder().dutchPay(dutchPay).transaction(friendA).build();
         when(dutchPayRepository.findForUpdate(7L)).thenReturn(Optional.of(dutchPay));
         when(dutchPayTransactionRepository.findAllByDutchPay_Id(7L)).thenReturn(new ArrayList<>(List.of(payment, received)));
@@ -295,12 +291,11 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("수정: 나중에 받은 돈을 붙이면 내 몫을 다시 계산하고, 예전 방식으로 블록에 돌려놓은 돈은 되돌린다")
+    @DisplayName("수정: 나중에 받은 돈을 붙이면 내 몫을 다시 계산하고 블록 잔액은 그대로 둔다")
     void updateAddsReceived() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
         Transaction friendB = transaction(4L, user, 10_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L); // 예전 방식으로 만들 때 돌려놓은 돈
         DutchPay dutchPay = existing(food, friendA);
         given(List.of(food), List.of(friendA, friendB));
         when(dutchPayTransactionRepository.findAllByTransaction_IdIn(anyList())).thenReturn(List.of(
@@ -320,7 +315,6 @@ class DutchPayServiceTest {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
         Transaction friendB = transaction(4L, user, 10_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L);
         DutchPay dutchPay = existing(food, friendA);
         dutchPay.changeMyShare(10_000L);
         given(List.of(food), List.of(friendA, friendB));
@@ -339,7 +333,6 @@ class DutchPayServiceTest {
     void changeMyShare() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L);
         existing(food, friendA);
 
         DutchPayResponse edited = service.changeMyShare(USER_ID, 7L, 20_000L);
@@ -371,7 +364,6 @@ class DutchPayServiceTest {
     void updateRemovesReceived() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L);
         DutchPay dutchPay = existing(food, friendA);
         given(List.of(food), List.of());
         when(dutchPayTransactionRepository.findAllByTransaction_IdIn(anyList())).thenReturn(List.of(
@@ -401,11 +393,10 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("해제: 예전 방식으로 블록에 돌려놓은 돈이 있으면 다시 빼고 묶음을 지운다")
+    @DisplayName("해제: 묶음을 지우고 블록 잔액은 그대로 둔다")
     void delete() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L);
         DutchPay dutchPay = existing(food, friendA);
 
         service.delete(USER_ID, 7L);

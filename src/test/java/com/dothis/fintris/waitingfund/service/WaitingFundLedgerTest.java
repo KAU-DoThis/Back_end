@@ -2,6 +2,8 @@ package com.dothis.fintris.waitingfund.service;
 
 import com.dothis.fintris.category.entity.Category;
 import com.dothis.fintris.category.entity.CategoryType;
+import com.dothis.fintris.dutchpay.entity.DutchPayTransaction;
+import com.dothis.fintris.dutchpay.repository.DutchPayTransactionRepository;
 import com.dothis.fintris.transaction.entity.Transaction;
 import com.dothis.fintris.transaction.entity.TransactionDirection;
 import com.dothis.fintris.transaction.entity.TransactionSource;
@@ -42,6 +44,7 @@ class WaitingFundLedgerTest {
     private static final LocalDateTime CONFIRMED_AT = LocalDateTime.of(2026, 11, 1, 12, 0);
 
     @Mock WaitingFundRepository waitingFundRepository;
+    @Mock DutchPayTransactionRepository dutchPayTransactionRepository;
     @Mock UserSettingRepository userSettingRepository;
     @InjectMocks WaitingFundLedger ledger;
 
@@ -50,6 +53,7 @@ class WaitingFundLedgerTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(user, "id", 1L);
+        when(dutchPayTransactionRepository.findByTransaction_Id(anyLong())).thenReturn(Optional.empty());
         when(waitingFundRepository.findFirstBySourceTransactionIdAndSource(anyLong(), any()))
                 .thenReturn(Optional.empty());
     }
@@ -86,14 +90,17 @@ class WaitingFundLedgerTest {
     }
 
     @Test
-    @DisplayName("블록 확정 전 입금, 자기 계좌 간 이동은 모으지 않는다")
+    @DisplayName("블록 확정 전 입금, 자기 계좌 간 이동은 모으지 않고, 더치페이에 묶인 입금은 나눌 돈을 바꾸지 않는다")
     void notHeld() {
         Transaction before = income(1L, CONFIRMED_AT.minusDays(1), 50_000);
         Transaction self = income(2L, CONFIRMED_AT.plusDays(1), 50_000);
         self.changeCategoryByUser(Category.builder().code("SELF_TRANSFER").name("자기 계좌 간 이동")
                 .categoryType(CategoryType.TRANSFER).displayOrder(16).build());
+        Transaction dutch = income(3L, CONFIRMED_AT.plusDays(1), 15_000);
+        when(dutchPayTransactionRepository.findByTransaction_Id(3L))
+                .thenReturn(Optional.of(DutchPayTransaction.builder().transaction(dutch).build()));
 
-        for (Transaction transaction : List.of(before, self)) {
+        for (Transaction transaction : List.of(before, self, dutch)) {
             assertThat(ledger.needsIncomeReconcile(transaction, CONFIRMED_AT)).isFalse();
             ledger.reconcileIncome(transaction, CONFIRMED_AT);
         }
