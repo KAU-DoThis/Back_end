@@ -110,7 +110,7 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("받은 돈을 결제 비율대로 빼서 내 몫을 남기고, 결제마다 뺀 만큼 그 결제의 블록에 돌려놓는다")
+    @DisplayName("받은 돈을 결제 비율대로 빼서 내 몫을 남기고, 블록 잔액은 바꾸지 않는다")
     void create() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction cafe = transaction(2L, user, 10_000L, TransactionDirection.OUT, pocket);
@@ -122,23 +122,22 @@ class DutchPayServiceTest {
         DutchPayResponse response = service.create(USER_ID, request(List.of(1L, 2L), List.of(3L, 4L)));
 
         assertThat(response.payments()).extracting(DutchPayResponse.Payment::myShare).containsExactly(15_000L, 5_000L);
-        assertThat(response.payments()).extracting(p -> p.returnedBlock().amount()).containsExactly(15_000L, 5_000L);
+        assertThat(response.payments()).extracting(DutchPayResponse.Payment::returnedBlock).containsOnlyNulls();
         assertThat(response.myShareTotal()).isEqualTo(20_000L);
-        assertThat(response.returnedTotal()).isEqualTo(20_000L);
-        assertThat(living.getBalance()).isEqualTo(115_000L);
-        assertThat(pocket.getBalance()).isEqualTo(55_000L);
+        assertThat(response.returnedTotal()).isZero();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
+        assertThat(pocket.getBalance()).isEqualTo(50_000L);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<DutchPayTransaction>> links = ArgumentCaptor.forClass(List.class);
         verify(dutchPayTransactionRepository).saveAll(links.capture());
         assertThat(links.getValue()).extracting(DutchPayTransaction::getMyShare)
                 .containsExactly(15_000L, 5_000L, null, null);
-        assertThat(links.getValue()).extracting(DutchPayTransaction::getReturnedAmount)
-                .containsExactly(15_000L, 5_000L, null, null);
+        assertThat(links.getValue()).extracting(DutchPayTransaction::getReturnedAmount).containsOnlyNulls();
     }
 
     @Test
-    @DisplayName("받은 돈이 결제보다 많으면 결제 금액까지만 돌려놓고 넘친 돈은 나눌 돈으로 넣는다")
+    @DisplayName("받은 돈이 결제보다 많으면 내 몫은 0원이고, 블록과 나눌 돈은 그대로다")
     void receivedMoreThanPaid() {
         Transaction food = transaction(1L, user, 40_000L, TransactionDirection.OUT, living);
         Transaction friend = transaction(3L, user, 45_000L, TransactionDirection.IN, null);
@@ -149,30 +148,13 @@ class DutchPayServiceTest {
 
         assertThat(response.myShareTotal()).isZero();
         assertThat(response.receivedTotal()).isEqualTo(45_000L);
-        assertThat(response.returnedTotal()).isEqualTo(40_000L);
-        assertThat(response.bufferAmount()).isEqualTo(5_000L);
-        assertThat(living.getBalance()).isEqualTo(140_000L);
+        assertThat(response.returnedTotal()).isZero();
+        assertThat(response.bufferAmount()).isZero();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
-    @DisplayName("블록에 반영되지 않은 결제 몫은 돌려놓을 곳이 없어 나눌 돈으로 넣는다")
-    void unreflectedPaymentSkipped() {
-        Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, null);
-        Transaction cafe = transaction(2L, user, 10_000L, TransactionDirection.OUT, living);
-        Transaction friend = transaction(3L, user, 20_000L, TransactionDirection.IN, null);
-        given(List.of(food, cafe), List.of(friend));
-        givenSaved();
-
-        DutchPayResponse response = service.create(USER_ID, request(List.of(1L, 2L), List.of(3L)));
-
-        assertThat(response.payments().get(0).returnedBlock()).isNull();
-        assertThat(response.payments().get(1).returnedBlock().amount()).isEqualTo(5_000L);
-        assertThat(response.bufferAmount()).isEqualTo(15_000L);
-        assertThat(living.getBalance()).isEqualTo(105_000L);
-    }
-
-    @Test
-    @DisplayName("내 몫을 직접 정하면 결제 - 내 몫을 돌려놓고, 덜 받은 돈은 아직 받을 돈으로 보여 준다")
+    @DisplayName("내 몫을 직접 정하면 그 값으로 두고, 덜 받은 돈은 아직 받을 돈으로 보여 준다")
     void chosenMyShare() {
         Transaction dinner = transaction(1L, user, 120_000L, TransactionDirection.OUT, living);
         Transaction friend = transaction(3L, user, 60_000L, TransactionDirection.IN, null);
@@ -184,10 +166,8 @@ class DutchPayServiceTest {
 
         assertThat(response.myShareTotal()).isEqualTo(30_000L);
         assertThat(response.myShareEdited()).isTrue();
-        assertThat(response.returnedTotal()).isEqualTo(60_000L);
         assertThat(response.outstandingAmount()).isEqualTo(30_000L);
-        assertThat(response.bufferAmount()).isZero();
-        assertThat(living.getBalance()).isEqualTo(160_000L);
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
@@ -315,12 +295,12 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("수정: 나중에 받은 돈을 붙이면 내 몫을 다시 계산하고 늘어난 만큼만 블록에 더 돌려놓는다")
+    @DisplayName("수정: 나중에 받은 돈을 붙이면 내 몫을 다시 계산하고, 예전 방식으로 블록에 돌려놓은 돈은 되돌린다")
     void updateAddsReceived() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
         Transaction friendB = transaction(4L, user, 10_000L, TransactionDirection.IN, null);
-        living.deposit(15_000L); // 만들 때 돌려놓은 돈
+        living.deposit(15_000L); // 예전 방식으로 만들 때 돌려놓은 돈
         DutchPay dutchPay = existing(food, friendA);
         given(List.of(food), List.of(friendA, friendB));
         when(dutchPayTransactionRepository.findAllByTransaction_IdIn(anyList())).thenReturn(List.of(
@@ -330,8 +310,8 @@ class DutchPayServiceTest {
         DutchPayResponse response = service.update(USER_ID, 7L, request(List.of(1L), List.of(3L, 4L)));
 
         assertThat(response.myShareTotal()).isEqualTo(5_000L);
-        assertThat(response.returnedTotal()).isEqualTo(25_000L);
-        assertThat(living.getBalance()).isEqualTo(125_000L);
+        assertThat(response.returnedTotal()).isZero();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
@@ -350,9 +330,8 @@ class DutchPayServiceTest {
 
         assertThat(response.myShareTotal()).isEqualTo(10_000L);
         assertThat(response.myShareEdited()).isTrue();
-        assertThat(response.returnedTotal()).isEqualTo(20_000L);
-        assertThat(response.bufferAmount()).isEqualTo(5_000L);
-        assertThat(living.getBalance()).isEqualTo(120_000L);
+        assertThat(response.bufferAmount()).isZero();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
@@ -367,16 +346,14 @@ class DutchPayServiceTest {
 
         assertThat(edited.myShareTotal()).isEqualTo(20_000L);
         assertThat(edited.myShareEdited()).isTrue();
-        assertThat(edited.returnedTotal()).isEqualTo(10_000L);
-        assertThat(edited.bufferAmount()).isEqualTo(5_000L);
-        assertThat(living.getBalance()).isEqualTo(110_000L);
+        assertThat(edited.bufferAmount()).isZero();
+        assertThat(living.getBalance()).isEqualTo(100_000L);
 
         DutchPayResponse auto = service.changeMyShare(USER_ID, 7L, null);
 
         assertThat(auto.myShareTotal()).isEqualTo(15_000L);
         assertThat(auto.myShareEdited()).isFalse();
-        assertThat(auto.bufferAmount()).isZero();
-        assertThat(living.getBalance()).isEqualTo(115_000L);
+        assertThat(living.getBalance()).isEqualTo(100_000L);
     }
 
     @Test
@@ -390,7 +367,7 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("수정: 받은 돈을 빼면 그만큼 블록에서 다시 뺀다")
+    @DisplayName("수정: 받은 돈을 빼면 내 몫이 결제 금액 전체가 된다")
     void updateRemovesReceived() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
@@ -424,7 +401,7 @@ class DutchPayServiceTest {
     }
 
     @Test
-    @DisplayName("해제: 블록에 돌려놓은 돈을 다시 빼고 묶음을 지운다")
+    @DisplayName("해제: 예전 방식으로 블록에 돌려놓은 돈이 있으면 다시 빼고 묶음을 지운다")
     void delete() {
         Transaction food = transaction(1L, user, 30_000L, TransactionDirection.OUT, living);
         Transaction friendA = transaction(3L, user, 15_000L, TransactionDirection.IN, null);
