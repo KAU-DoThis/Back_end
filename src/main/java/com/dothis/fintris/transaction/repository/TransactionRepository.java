@@ -102,11 +102,11 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     long sumBlockPaidSince(@Param("blockId") Long blockId, @Param("from") LocalDateTime from);
 
     // 블록 상세 "오늘 쓴 돈"·상태 판정 소진액: 거래 금액 합(spent)과 이 블록에서 실제로 뺀 금액 합(deducted)
-    // 더치페이 결제는 내 몫만 쓴 돈으로 세고, 이 블록에 돌려놓은 받은 돈만큼 뺀 금액도 줄인다
+    // 더치페이는 블록 잔액을 바꾸지 않아 거래 금액 그대로 센다. 예전 방식으로 이 블록에 돌려놓은 받은 돈만 뺀다
     // 취소 거래는 블록 연결이 풀리기 전(동기화 중)에도 빼서 소진 속도가 잠깐 앞서 나가지 않게 한다
     @Query("""
             select new com.dothis.fintris.transaction.repository.BlockSpent(
-              coalesce(sum(coalesce(d.myShare, t.amount)), 0),
+              coalesce(sum(t.amount - case when d.block.id = :blockId then coalesce(d.returnedAmount, 0) else 0 end), 0),
               coalesce(sum(t.blockAmount), 0)
                 - coalesce(sum(case when d.block.id = :blockId then d.returnedAmount else 0 end), 0))
             from Transaction t
@@ -116,10 +116,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     BlockSpent sumBlockSpent(@Param("blockId") Long blockId,
                              @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
-    // 블록 상세 소진 속도: 이 블록에 반영된 거래 금액의 날짜별 합. 더치페이 결제는 내 몫만 센다
+    // 블록 상세 소진 속도: 이 블록에 반영된 거래 금액의 날짜별 합. 더치페이도 위와 같이 센다
     @Query("""
             select new com.dothis.fintris.transaction.repository.DayTotal(
-              cast(t.occurredAt as LocalDate), coalesce(sum(coalesce(d.myShare, t.amount)), 0))
+              cast(t.occurredAt as LocalDate), coalesce(sum(t.amount - case when d.block.id = :blockId then coalesce(d.returnedAmount, 0) else 0 end), 0))
             from Transaction t
               left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
             where t.block.id = :blockId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
@@ -128,9 +128,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<DayTotal> sumBlockSpentByDay(@Param("blockId") Long blockId,
                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
-    // 블록 상세 소진 속도의 현금 비율. 빠른 입력(MANUAL)으로 적은 지출만 위와 같은 방식(더치페이면 내 몫)으로 더한다
+    // 블록 상세 소진 속도의 현금 비율. 빠른 입력(MANUAL)으로 적은 지출만 위와 같은 방식으로 더한다
     @Query("""
-            select coalesce(sum(coalesce(d.myShare, t.amount)), 0)
+            select coalesce(sum(t.amount - case when d.block.id = :blockId then coalesce(d.returnedAmount, 0) else 0 end), 0)
             from Transaction t
               left join com.dothis.fintris.dutchpay.entity.DutchPayTransaction d on d.transaction = t
             where t.block.id = :blockId and t.occurredAt >= :from and t.occurredAt < :to and t.isCanceled = false
